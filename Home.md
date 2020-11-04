@@ -1,4 +1,4 @@
-Useful links of CURVE：
+## Useful links of CURVE：
 * [Homepage](https://opencurve.github.io/)
 * [Source code](https://github.com/opencurve/curve)
 * [Releases](https://github.com/opencurve/curve/releases)
