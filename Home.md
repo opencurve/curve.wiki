@@ -1,6 +1,6 @@
 Useful links of CURVE：
 * [Homepage](https://opencurve.github.io/)
 * [Source code](https://github.com/opencurve/curve)
-* [Roadmap](../Roadmap)
+* [Roadmap](Roadmap)
 * [Meetup slides](https://github.com/opencurve/curve-meetup-slides)
-* [FAQ](../CURVE-FAQ)
+* [FAQ](CURVE-FAQ)
