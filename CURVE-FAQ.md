@@ -1,5 +1,5 @@
 1. curve的roadmap是什么？
-> 2020年下半年的计划是进行性能优化、稳定性优化、功能优化(discard、工具完善等)；后续有 rocksdb+raft替代etcd, 与云原生数据库相结合，对象存储，ec, 作为ceph的cache等计划
+> [Roadmap](https://github.com/opencurve/curve/wiki/Roadmap)
 
 2. curve当前开源版本是否和内部使用版本一致？
 > 当前开源版本与内部版本是一致的。我们希望后续的开发也是在github上直接进行
