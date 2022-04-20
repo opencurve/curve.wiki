@@ -1297,6 +1297,7 @@ brpc上游分支没有实现bthread_rwlock_init等函数，Curve则是对brpc打
 
 关于自旋锁可以参考：
 * https://zh.wikipedia.org/wiki/%E8%87%AA%E6%97%8B%E9%94%81
+
 关于lock guard可以参考：
 * https://www.apiref.com/cpp-zh/cpp/thread/lock_guard.html
 
