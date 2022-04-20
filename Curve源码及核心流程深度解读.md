@@ -1,8 +1,1425 @@
 
 
-
-
 # 第一部分：预备知识
+
+## brpc （许超杰） TODO
+### protobuf
+### bthread & excution queue
+### bvar&metric
+### client端主IO路径
+### server端主IO路径
+
+## braft（李小翠）TODO
+### IO流程
+### statemachine
+### applyindex
+### snapshot
+### 配置（成员）变更
+### 对braft的改造
+
+## gflags及配置管理模块
+Curve由于历史遗留问题，一部分模块使用了自己编写的配置管理模块来管理配置项和配置文件，另一部分则使用了gflags进行管理，二者的区别主要是，gflags支持通过进程命令行、宏定义（支持默认值）、配置文件导入等方式来初始化配置项的值；而curve自己实现的配置管理模块则只支持从配置文件导入，并且不支持代码中设置配置项的默认值（如果不在配置文件中显式配置则会导致进程fatal退出）。如后续新增配置项，请优先使用gflags管理方式。
+### gflags
+关于gflags的使用说明，官方文档和brpc的使用说明文档都可以作为参考，gflags在Curve项目的使用方式与brpc的方式没有区别。
+* https://github.com/apache/incubator-brpc/blob/master/docs/cn/flags.md
+* https://gflags.github.io/gflags/
+
+下面我们举一个Curve项目中实际的例子来了解gflags的基本用法：
+```
+// src\chunkserver\chunkserver.cpp
+DEFINE_string(conf, "ChunkServer.conf", "Path of configuration file");
+conf.SetConfigPath(FLAGS_conf.c_str());
+```
+
+如上代码所示，分别定义了配置项FLAGS_conf及默认值，以及用来指定配置文件路径。
+另外在进程启动时，也可以在启动参数中指定该配置项的值（配置文件中也可以指定，但是本身这个配置项的目的就是指定配置文件路径，所以不太适合放在配置文件中），例如：
+`./curve-chunkserver -conf=/etc/curve/chunkserver.conf`
+如果同一个配置项在启动参数中同时指定多次，则以最后一次的值为准；优先级顺序为：启动参数 > 配置文件 > 代码宏定义默认值。
+
+另外brpc还支持通过dummy http服务导出配置项的值（通过代码配合，还能支持在线修改配置项的值），举例如下：
+```
+// curvefs\src\client\common\config.cpp
+namespace brpc {
+DECLARE_int32(defer_close_second);
+DECLARE_int32(health_check_interval);
+} 
+
+void SetBrpcOpt(Configuration *conf) {
+    curve::common::GflagsLoadValueFromConfIfCmdNotSet dummy;
+    dummy.Load(conf, "defer_close_second", "rpc.defer.close.second",
+               &brpc::FLAGS_defer_close_second);
+    dummy.Load(conf, "health_check_interval", "rpc.healthCheckIntervalSec",
+               &brpc::FLAGS_health_check_interval);
+}
+```
+
+### Curve自有配置模块
+自有配置管理模块位于src\common\configuration.cpp，头文件为configuration.h，该模块实现了如下几项功能：
+* 加载并解析配置文件：Configuration::LoadConfig()
+* 按配置项的类型（int、bool、string等）读取配置文件中配置项的值：Configuration::GetIntValue(const std::string &key, int *out) 
+* 按配置项的类型（int、bool、string等）读取配置文件中配置项的值，并且强制要求配置文件中配置该项，如读取不到则进程fatal退出：Configuration::GetValueFatalIfFail
+* 打印配置项
+* 保存配置项到文件
+* 暴露配置项给metric展示
+
+该模块实现的比较简单轻量，功能也略少，建议新增的配置项优先采用gflags方式。
+
+## 异步&回调
+这里举两个例子，CurveBS和CurveFS各一个。
+### CurveBS
+这里又分为客户端异步和同步两种情况，例如AIO和非AIO的读写接口，非AIO比较简单，这里仅以AIO模式举例。
+#### 客户端
+为了管理异步IO，客户端首先需要创建线程池来发送IO，其次还要处理服务端返回的响应，并且期望二者可以尽量并发执行，但对于IO操作来说又要求保序（异常重试场景下请求保序存在问题，后续版本会进行修复），这些逻辑是通过如下模块实现的：
+Curve实现了通用的模块来负责线程池的创建，请求队列的初始化和绑定到线程池：
+```
+src\common\concurrent\task_thread_pool.h:TaskThreadPool::start()      // 启动线程池
+src\common\concurrent\task_thread_pool.h:TaskThreadPool::queue_       // 线程池请求队列
+src\common\concurrent\task_thread_pool.h:TaskThreadPool::Enqueue()    // 请求队列入队
+src\common\concurrent\task_thread_pool.h:TaskThreadPool::Take()       // 请求队列出队
+src\common\concurrent\task_thread_pool.h:TaskThreadPool::ThreadFunc() // 处理队列IO请求任务
+```
+```
+// src\client\iomanager4file.cpp
+bool IOManager4File::Initialize(const std::string& filename,
+                                const IOOption& ioOpt,
+                                MDSClient* mdsclient) {
+    ......
+    // 启动io线程池
+    ret = taskPool_.Start(ioopt_.taskThreadOpt.isolationTaskThreadPoolSize,
+                          ioopt_.taskThreadOpt.isolationTaskQueueCapacity);
+    if (ret != 0) {
+        LOG(ERROR) << "task thread pool start failed!";
+        return false;
+}
+```
+
+请求队列是一个task queue，每个请求都是std::function类型的函数指针，在出队后使用函数指针调用这个函数，即可完成实际的IO请求任务或者回调任务。上面提到IO请求需要保序，这里是通过Enqueue()的加锁和队列的唯一性来保证的（FIFO）。
+```
+// src\client\iomanager4file.cpp
+int IOManager4File::AioRead(CurveAioContext* ctx, MDSClient* mdsclient,
+                            UserDataType dataType) {
+    ......
+    inflightCntl_.IncremInflightNum();
+    auto task = [this, ctx, mdsclient, temp]() {
+        temp->StartAioRead(ctx, mdsclient, this->GetFileInfo(),
+                           throttle_.get());
+    };
+
+    taskPool_.Enqueue(task);  // 入队IO请求，之后异步的在TaskThreadPool::ThreadFunc()处理
+    return LIBCURVE_ERROR::OK;
+}
+```
+上述示例是file层面的IO请求处理逻辑，其次还涉及到IO的跨chunk的拆分和合并，这部分逻辑也是异步的，具体是在如下几个模块中实现（实现逻辑与taskPool逻辑类似，相关代码不再详细分析，IO流程分析章节会有描述）：
+```
+src\client\request_scheduler.cpp:RequestScheduler::Run()
+    --> src\common\concurrent\thread_pool.cpp:ThreadPool::Start()       // 启动线程池
+src\client\request_scheduler.h:RequestScheduler::queue_                 // 线程池队列
+src\client\request_scheduler.cpp:RequestScheduler::ScheduleRequest()    // 请求入队
+src\client\request_scheduler.cpp:RequestScheduler::Process()            // 请求出队/处理
+```
+
+```
+// 初始化线程池和队列
+bool IOManager4File::Initialize(const std::string& filename,
+                                const IOOption& ioOpt,
+                                MDSClient* mdsclient) {
+    ......
+    scheduler_ = new (std::nothrow) RequestScheduler();
+    if (scheduler_ == nullptr) {
+        return false;
+    }
+
+    int ret = scheduler_->Init(ioopt_.reqSchdulerOpt, &mc_, fileMetric_);
+    if (-1 == ret) {
+        LOG(ERROR) << "Init scheduler_ failed!";
+        delete scheduler_;
+        scheduler_ = nullptr;
+        return false;
+    }
+    scheduler_->Run();  // 启动线程池
+```
+
+此类异步模型可简化为：IO请求 --> 队列 <-- 线程池，实现了IO请求入队之后即可进入后台异步处理，不影响其他IO请求的处理。
+
+上述异步操作的回调过程：
+根据chunk拆分后的IO回调，包括回调及其上下文参数的初始化（通常是以XxContext命名的class，回调则是以XxClosure命名的class），是在
+```
+// src\client\splitor.cpp
+int Splitor::SingleChunkIO2ChunkRequests(
+    IOTracker* iotracker, MetaCache* metaCache,
+    std::vector<RequestContext*>* targetlist, const ChunkIDInfo& idinfo,
+    butil::IOBuf* data, off_t offset, uint64_t length, uint64_t seq) {
+    ......
+    // 这里会初始化ctx（RequestContext），并调用ctx->Init()初始化done_（RequestClosure）
+    RequestContext* newreqNode = RequestContext::NewInitedRequestContext();
+    ......
+    newreqNode->done_->SetIOTracker(iotracker);  // 设置RequestClosure的特殊参数，调用回调的时候会用到
+拆分出来的IO请求，被封装成RequestContext对象之后，入队到请求队列，异步线程从队列里取出后再封装一次（如AioRead会被CopysetClient::ReadChunk封装成RPC task），之后执行task将请求发送到server端处理（RequestSender::ReadChunk，发送给chunkserver），这里client-server通信是通过brpc的service实现的，请求返回后客户端会使用brpc的ClosureGuard机制，调用done的Run()函数来执行具体回调处理流程，因此RequestClosure::Run()会被调用。
+// src\client\request_closure.cpp
+void RequestClosure::Run() {
+    ......
+    tracker_->HandleResponse(reqCtx_);
+}
+
+// src\client\io_tracker.cpp
+void IOTracker::HandleResponse(RequestContext* reqctx) {
+    ......
+    if (1 == reqcount_.fetch_sub(1, std::memory_order_acq_rel)) {
+        Done();    // 如果所有拆分的IO请求都已经返回，则调用更上层的回调函数
+    }
+}
+```
+
+Done()会继续调用用户传入的回调函数，也即用户AIO请求的完成通知：aioctx_->cb(aioctx_)。
+
+#### 服务端
+服务端收到客户端请求之后，一般都要经过比较长的处理流程，因此需要异步处理，防止一个IO请求阻塞后续的请求，另外也是为了提升处理IO请求的并发度，提升服务端的QPS能力。等IO请求在服务端处理完毕后再把处理结果返回给客户端（这部分逻辑通常作为回调封装起来，方便在各个模块之间传递不会丢失）。仍然以AioRead请求举例：
+```
+// src\chunkserver\chunk_service.cpp
+void ChunkServiceImpl::ReadChunk(RpcController *controller,
+                                 const ChunkRequest *request,
+                                 ChunkResponse *response,
+                                 Closure *done) {  // brpc自带的回调，由框架创建，递给服务回调，包含了调用服务回调后的后续动作，包括检查response正确性，序列化，打包，发送等逻辑。
+    ChunkServiceClosure* closure = // 自定义的回调，目前主要用于metric统计信息更新
+        new (std::nothrow) ChunkServiceClosure(inflightThrottle_,
+                                               request,
+                                               response,
+                                               done);
+    ......
+    std::shared_ptr<ReadChunkRequest> req =    // 封装请求，转到对应的模块处理
+        std::make_shared<ReadChunkRequest>(nodePtr,
+                                           chunkServiceOptions_.cloneManager,
+                                           controller,
+                                           request,
+                                           response,
+                                           doneGuard.release());
+    req->Process();  // 这里还是同步处理阶段
+}
+
+// src\chunkserver\op_request.cpp
+void ReadChunkRequest::Process() {
+    brpc::ClosureGuard doneGuard(done_);    // 仍然是brpc自带的回调
+    ......
+    auto task = std::bind(&ReadChunkRequest::OnApply,  // 封装为异步task
+                              thisPtr,
+                              node_->GetAppliedIndex(),
+                              doneGuard.release());
+        concurrentApplyModule_->Push(  // task入队列，逻辑与client端类似
+            request_->chunkid(), request_->optype(), task);
+        return;
+    }
+    ......
+}
+
+// src\chunkserver\concurrent_apply\concurrent_apply.cpp
+void ConcurrentApplyModule::Run(ThreadPoolType type, int index) {
+    cond_.Signal();
+    while (start_) {
+        switch (type) {
+        case ThreadPoolType::READ:
+            rapplyMap_[index]->tq.Pop()();    // task出队及执行
+            break;
+        ......
+        }
+    }
+}
+```
+
+task被执行时，会从存储引擎层读取客户端请求所需的数据，填充到response的attachment中，设置响应码，通过brpc的ClosureGuard回调完成请求的返回。
+
+```
+// src\chunkserver\op_request.cpp
+void ReadChunkRequest::OnApply(uint64_t index,
+                               ::google::protobuf::Closure *done) {
+    // 先清除response中的status，以保证CheckForward后的判断的正确性
+    response_->clear_status();
+    ......
+        // 如果是ReadChunk请求还需要从本地读取数据
+        if (request_->optype() == CHUNK_OP_TYPE::CHUNK_OP_READ) {
+            ReadChunk();    // 从引擎层读取数据
+        }
+    .....
+    brpc::ClosureGuard doneGuard(done);  // brpc自带回调，本函数结束后执行，完成brpc请求的响应
+    auto maxIndex =
+        (index > node_->GetAppliedIndex() ? index : node_->GetAppliedIndex());
+    response_->set_appliedindex(maxIndex);
+}
+
+// src\chunkserver\op_request.cpp
+void ReadChunkRequest::ReadChunk() {
+    char *readBuffer = nullptr;
+    size_t size = request_->size();
+
+    readBuffer = new(std::nothrow)char[size];
+    ......
+    auto ret = datastore_->ReadChunk(request_->chunkid(),  // 从引擎层读取数据
+                                     request_->sn(),
+                                     readBuffer,
+                                     request_->offset(),
+                                     size);
+    butil::IOBuf wrapper;
+    wrapper.append_user_data(readBuffer, size, ReadBufferDeleter);
+    if (CSErrorCode::Success == ret) {
+        cntl_->response_attachment().append(wrapper);    // 把读到的数据放入response的attachment
+        response_->set_status(CHUNK_OP_STATUS::CHUNK_OP_STATUS_SUCCESS);    // 设置响应码
+    }
+    ......
+}
+```
+
+### CurveFS
+这里也以客户端、服务端异步模式分别举例。
+#### 客户端
+首先是FUSE层，这部分也是通过注册各类posix接口的操作回调（或者叫hook钩子函数更合适）方式来完成用户请求处理的，这部分是在curvefs\src\client\main.c中注册的（调用fuse_session_new注册curve_ll_oper），这里不详细分析，后面有专门的小节对FUSE进行分析。
+
+客户端大部分操作都是同步的，我们以InodeWrapper::FlushAttrAsync为例举例说明客户端异步及回调实现：
+```
+// curvefs\src\client\inode_wrapper.cpp
+void InodeWrapper::FlushAttrAsync() {    // 该函数的调用方不再详述，可自行查找
+    if (dirty_) {
+        LockSyncingInode();
+        auto *done = new UpdateInodeAsyncDone(shared_from_this());  // 创建回调，第一层
+        metaClient_->UpdateInodeAsync(inode_, done);
+        dirty_ = false;
+    }
+}
+
+// curvefs\src\client\rpcclient\metaserver_client.cpp
+void MetaServerClientImpl::UpdateInodeAsync(
+    const Inode &inode, MetaServerClientDone *done,
+    InodeOpenStatusChange statusChange) {
+    auto task = AsyncRPCTask {
+        ......
+        auto *rpcDone = new UpdateInodeRpcDone(taskExecutorDone,  // RPC回调（第三层）
+            metaserverClientMetric_);
+
+        curvefs::metaserver::MetaServerService_Stub stub(channel);
+        stub.UpdateInode(cntl, &request, &rpcDone->response, rpcDone);  // 异步发送RPC请求到server端
+        return MetaStatusCode::OK;
+    };
+
+    auto taskCtx = std::make_shared<TaskContext>(    // 创建RPC task，以便异步处理
+        MetaServerOpType::UpdateInode, task, inode.fsid(), inode.inodeid());
+    auto excutor = std::make_shared<UpdateInodeExcutor>(opt_,
+        metaCache_, channelManager_, taskCtx);
+    TaskExecutorDone *taskDone = new TaskExecutorDone(    // 第二层回调
+        excutor, done);
+    excutor->DoAsyncRPCTask(taskDone);   // 异步执行task
+}
+```
+上述第一、二、三层回调是从注册顺序来排序的，实际回调执行顺序正好与之相反，回调都是调用的类的Run()函数，这里也不再细述。brpc的同步和异步访问的区别可以参考这篇文档：client访问模式
+
+#### 服务端
+以UpdateInode操作为例说明：
+```
+// curvefs\src\metaserver\metaserver_service.cpp
+void MetaServerServiceImpl::UpdateInode(
+    ::google::protobuf::RpcController* controller,
+    const ::curvefs::metaserver::UpdateInodeRequest* request,
+    ::curvefs::metaserver::UpdateInodeResponse* response,
+    ::google::protobuf::Closure* done) {  // brpc Closure回调，用来封装、返回响应
+    OperatorHelper helper(copysetNodeManager_, inflightThrottle_);
+    helper.operator()<UpdateInodeOperator>(controller, request, response, done,
+                                           request->poolid(),
+                                           request->copysetid());
+}
+
+// curvefs\src\metaserver\metaserver_service.cpp
+struct OperatorHelper {
+    OperatorHelper(CopysetNodeManager* manager, InflightThrottle* throttle)
+        : manager(manager), throttle(throttle) {}
+
+    template <typename OperatorT, typename RequestT, typename ResponseT>
+    void operator()(google::protobuf::RpcController* cntl,
+                    const RequestT* request, ResponseT* response,
+                    google::protobuf::Closure* done, PoolId poolId,
+                    CopysetId copysetId) {
+        ......
+        brpc::ClosureGuard doneGuard(done);     // brpc回调
+        ......
+        auto* op = new OperatorT(    // 封装op，包括回调
+            node, cntl, request, response,
+            new MetaServiceClosure(throttle, doneGuard.release()));  // 第一层回调，其中封装了brpc回调
+        timer.stop();
+        g_oprequest_in_service_before_propose_latency << timer.u_elapsed();
+        op->Propose();    // 处理请求
+    }
+    ......
+};
+
+// curvefs\src\metaserver\copyset\meta_operator.cpp
+void MetaOperator::Propose() {
+    brpc::ClosureGuard doneGuard(done_);    // brpc回调，正常是不执行的
+    ......
+    // propose to raft
+    if (ProposeTask()) {
+        doneGuard.release();    // 正常情况下主动释放掉，不会在函数退出时调用回调
+    }
+}
+
+bool MetaOperator::ProposeTask() {
+    timerPropose.start();
+    butil::IOBuf log;
+    bool success = RaftLogCodec::Encode(GetOperatorType(), request_, &log);
+    ......
+    braft::Task task;    // 创建raft task
+    task.data = &log;
+    task.done = new MetaOperatorClosure(this);  // 第二层回调，在raft apply持久化完成后在on_apply里会被调用Run()方法
+    task.expected_term = node_->LeaderTerm();
+
+    node_->Propose(task);    // CopysetNode::Propose提交给raft层持久化，异步执行apply完成后会调用CopysetNode::on_apply回调
+
+    return true;
+}
+
+// curvefs\src\metaserver\copyset\copyset_node.cpp
+void CopysetNode::on_apply(braft::Iterator& iter) {
+    for (; iter.valid(); iter.next()) {
+        braft::AsyncClosureGuard doneGuard(iter.done());     // 第二层回调，函数结束后执行
+
+        if (iter.done()) {
+            MetaOperatorClosure* metaClosure =
+                dynamic_cast<MetaOperatorClosure*>(iter.done());
+        ......
+            auto task =    // 创建异步task
+                std::bind(&MetaOperator::OnApply, metaClosure->GetOperator(),
+                          iter.index(), doneGuard.release(),
+                          TimeUtility::GetTimeofDayUs());
+            applyQueue_->Push(metaClosure->GetOperator()->HashCode(),    // 入队列等待线程池处理
+                              std::move(task));
+       ......
+    }
+}
+```
+
+applyQueue_的相关实现在curvefs\src\metaserver\copyset\apply_queue.h，源文件为curvefs\src\metaserver\copyset\apply_queue.cpp，实现了一个线程池和队列的绑定，入队的task最终会被ApplyQueue::TaskWorker::Work()调用：
+
+```// curvefs\src\metaserver\copyset\apply_queue.cpp
+void ApplyQueue::TaskWorker::Work() {
+    while (running.load(std::memory_order_relaxed)) {
+        tasks.Pop()();    // 实际调用的是MetaOperator::OnApply（多态实际指向UpdateInodeOperator::OnApply）
+    }    // UpdateInodeOperator::OnApply里会调用MetaStoreImpl::UpdateInode执行实际的inode更新操作
+}
+
+// curvefs\src\metaserver\copyset\meta_operator_closure.cpp
+void MetaOperatorClosure::Run() {    // 第二层回调执行过程
+    std::unique_ptr<MetaOperatorClosure> selfGuard(this);
+    std::unique_ptr<MetaOperator> operatorGuard(operator_); 
+    brpc::ClosureGuard doneGuard(operator_->Closure());    // 调用第一层回调MetaServiceClosure::Run()
+    ......
+}
+
+// curvefs\src\metaserver\metaservice_closure.h
+class MetaServiceClosure : public google::protobuf::Closure {
+ public:
+    ......
+    void Run() override {
+        std::unique_ptr<MetaServiceClosure> selfGuard(this);
+        rpcDone_->Run();    // 调用brpc回调，返回response给客户端
+        throttle_->Decrement();
+    }
+    ......
+}
+```
+
+## Caches
+### 元数据内存缓存
+#### CurveBS：
+**1）client端元数据缓存**
+
+首先client端有专门的缓存管理模块，实现了chunkinfo、copysetinfo等信息的缓存查询、维护和更新等操作：
+```
+// src\client\metacache.h
+class MetaCache {
+ public:
+    using LogicPoolCopysetID = uint64_t;
+    using ChunkInfoMap = std::unordered_map<ChunkID, ChunkIDInfo>;
+    using CopysetInfoMap =
+        std::unordered_map<LogicPoolCopysetID, CopysetInfo<ChunkServerID>>;
+    using ChunkIndexInfoMap = std::unordered_map<ChunkIndex, ChunkIDInfo>;
+    ......
+ private:
+    MDSClient *mdsclient_;
+    MetaCacheOption metacacheopt_;
+
+    // chunkindex到chunkidinfo的映射表
+    CURVE_CACHELINE_ALIGNMENT ChunkIndexInfoMap chunkindex2idMap_;
+
+    CURVE_CACHELINE_ALIGNMENT RWLock rwlock4Segments_;
+    CURVE_CACHELINE_ALIGNMENT std::unordered_map<SegmentIndex, FileSegment>
+        segments_;  // NOLINT
+
+    // logicalpoolid和copysetid到copysetinfo的映射表
+    CURVE_CACHELINE_ALIGNMENT CopysetInfoMap lpcsid2CopsetInfoMap_;
+
+    // chunkid到chunkidinfo的映射表
+    CURVE_CACHELINE_ALIGNMENT ChunkInfoMap chunkid2chunkInfoMap_;
+
+    // 三个读写锁分别保护上述三个映射表
+    CURVE_CACHELINE_ALIGNMENT RWLock rwlock4chunkInfoMap_;
+    CURVE_CACHELINE_ALIGNMENT RWLock rwlock4ChunkInfo_;
+    CURVE_CACHELINE_ALIGNMENT RWLock rwlock4CopysetInfo_;
+
+    // chunkserverCopysetIDMap_存放当前chunkserver到copyset的映射
+    // 当rpc closure设置SetChunkserverUnstable时，会设置该chunkserver
+    // 的所有copyset处于leaderMayChange状态，后续copyset需要判断该值来看
+    // 是否需要刷新leader
+
+    // chunkserverid到copyset的映射
+    std::unordered_map<ChunkServerID, std::set<CopysetIDInfo>>
+        chunkserverCopysetIDMap_;  // NOLINT
+    // 读写锁保护unStableCSMap
+    CURVE_CACHELINE_ALIGNMENT RWLock rwlock4CSCopysetIDMap_;
+
+    // 当前文件信息
+    FInfo fileInfo_;
+    UnstableHelper unstableHelper_;
+}
+```
+
+缓存在IO流程里用到，主要是在对文件也就是卷以及chunk进行IO操作的过程中使用，减少对MDS的RPC请求次数，降低IO时延，其初始化过程如下：
+```
+// src\client\iomanager4chunk.h
+class IOManager4Chunk : public IOManager {
+    ......
+ private:
+    // metacache存储当前snapshot client元数据信息
+    MetaCache  mc_;
+    ......
+}
+// src\client\iomanager4chunk.cpp
+bool IOManager4Chunk::Initialize(IOOption ioOpt, MDSClient* mdsclient) {
+    ioopt_ = ioOpt;
+    mc_.Init(ioopt_.metaCacheOpt, mdsclient);
+    Splitor::Init(ioopt_.ioSplitOpt);
+    scheduler_ = new (std::nothrow) RequestScheduler();
+    ......
+    scheduler_->Run();
+    return true;
+}
+
+// src\client\iomanager4file.h
+class IOManager4File : public IOManager {
+    ......
+ private:
+    // metacache存储当前文件的所有元数据信息
+    MetaCache mc_;
+    ......
+}
+// src\client\iomanager4file.cpp
+bool IOManager4File::Initialize(const std::string& filename,
+                                const IOOption& ioOpt,
+                                MDSClient* mdsclient) {
+    ......
+    mc_.Init(ioopt_.metaCacheOpt, mdsclient);
+    ......
+    scheduler_ = new (std::nothrow) RequestScheduler();
+    if (scheduler_ == nullptr) {
+        return false;
+    }
+
+    int ret = scheduler_->Init(ioopt_.reqSchdulerOpt, &mc_, fileMetric_);
+    ......
+    scheduler_->Run();
+    ......
+}
+```
+
+接下来我们举例说明下缓存的具体使用过程：
+```
+// src\client\request_scheduler.cpp
+int RequestScheduler::Init(const RequestScheduleOption& reqSchdulerOpt,
+                           MetaCache* metaCache,
+                           FileMetric* fm) {
+    ......
+    // metaCache是iomanager4chunk或iomanager4file相关函数中初始化的，传递给RequestScheduler
+    rc = client_.Init(metaCache, reqschopt_.ioSenderOpt, this, fm);    // CopysetClient
+    ......
+}
+// src\client\copyset_client.cpp
+bool CopysetClient::FetchLeader(LogicPoolID lpid, CopysetID cpid,
+    ChunkServerID* leaderid, butil::EndPoint* leaderaddr) {
+    // 1. 先去当前metacache中拉取leader信息
+    if (0 == metaCache_->GetLeader(lpid, cpid, leaderid,
+        leaderaddr, false, fileMetric_)) {  // 这里是查缓存
+        return true;
+    }
+
+    // 2. 如果metacache中leader信息拉取失败，就发送RPC请求获取新leader信息
+    if (-1 == metaCache_->GetLeader(lpid, cpid, leaderid,
+        leaderaddr, true, fileMetric_)) {    // 这里是通过RPC请求更新leader信息，并更新到缓存中
+    ......
+}
+```
+
+GetLeader函数内容不再分析，注释写的已经比较清楚了：
+```
+// src\client\metacache.h
+    /**
+     * sender发送数据的时候需要知道对应的leader然后发送给对应的chunkserver
+     * 如果get不到的时候，外围设置refresh为true，然后向chunkserver端拉取最新的
+     * server信息，然后更新metacache。
+     * 如果当前copyset的leaderMayChange置位的时候，即使refresh为false，也需要
+     * 先去拉取新的leader信息，才能继续下发IO.
+     * @param: lpid逻辑池id
+     * @param: cpid是copysetid
+     * @param: serverId对应chunkserver的id信息，是出参
+     * @param: serverAddr为serverid对应的ip信息
+     * @param: refresh，如果get不到的时候，外围设置refresh为true，
+     *         然后向chunkserver端拉取最新的
+     * @param: fm用于统计metric
+     * @param: 成功返回0， 否则返回-1
+     */
+    virtual int GetLeader(LogicPoolID logicPoolId, CopysetID copysetId,
+                          ChunkServerID *serverId, butil::EndPoint *serverAddr,
+                          bool refresh = false, FileMetric *fm = nullptr);
+```
+
+**2）server端缓存**
+
+server端具体使用的地方是引擎层的chunkfile信息缓存（严格意义来说其实不算缓存，只是chunkid到chunkfile操作指针的map）：
+```
+// src\chunkserver\datastore\chunkserver_datastore.h
+class CSMetaCache {
+    ......
+    CSChunkFilePtr Get(ChunkID id) {
+        ReadLockGuard readGuard(rwLock_);
+        if (chunkMap_.find(id) == chunkMap_.end()) {
+            return nullptr;
+        }
+        return chunkMap_[id];
+    }
+
+    CSChunkFilePtr Set(ChunkID id, CSChunkFilePtr chunkFile) {
+        WriteLockGuard writeGuard(rwLock_);
+       // When two write requests are concurrently created to create a chunk
+       // file, return the first set chunkFile
+        if (chunkMap_.find(id) == chunkMap_.end()) {
+            chunkMap_[id] = chunkFile;
+        }
+        return chunkMap_[id];
+    }
+    ......
+ private:
+    RWLock      rwLock_;
+    ChunkMap    chunkMap_;
+};
+```
+
+初始化过程：
+```
+// src\chunkserver\datastore\chunkserver_datastore.h
+class CSDataStore {
+    ......
+ private:
+    ......
+    // the mapping of chunkid->chunkfile
+    CSMetaCache metaCache_;
+    ......
+}
+
+// src\chunkserver\datastore\chunkserver_datastore.cpp
+bool CSDataStore::Initialize() {
+    ......
+    // If loaded before, reload here
+    metaCache_.Clear();
+    ......
+}
+```
+
+用法示例：
+```
+// src\chunkserver\datastore\chunkserver_datastore.cpp
+CSErrorCode CSDataStore::loadChunkFile(ChunkID id) {
+    // If the chunk file has not been loaded yet, load it into metaCache
+    if (metaCache_.Get(id) == nullptr) {    // 查询缓存
+        ......
+        CSChunkFilePtr chunkFilePtr =
+            std::make_shared<CSChunkFile>(lfs_,
+                                          chunkFilePool_,
+                                          options);
+        CSErrorCode errorCode = chunkFilePtr->Open(false);
+        if (errorCode != CSErrorCode::Success)
+            return errorCode;
+        metaCache_.Set(id, chunkFilePtr);    // 更新缓存
+    }
+    return CSErrorCode::Success;
+}
+```
+
+**3）mds端缓存**
+
+mds端缓存了fileinfo、segmentinfo等信息，实际是一个简单的kv存储，使用的是LRU缓存淘汰算法，其初始化过程如下：
+```
+// src\mds\server\mds.cpp
+void MDS::InitNameServerStorage(int mdsCacheCount) {
+    // init LRUCache
+    auto cache = std::make_shared<LRUCache>(mdsCacheCount,
+        std::make_shared<CacheMetrics>("mds_nameserver_cache_metric"));
+    LOG(INFO) << "init LRUCache success.";
+    // init NameServerStorage
+    nameServerStorage_ = std::make_shared<NameServerStorageImp>(etcdClient_,
+                                                                cache);
+    LOG(INFO) << "init NameServerStorage success.";
+}
+// src\mds\nameserver2\namespace_storage.cpp
+NameServerStorageImp::NameServerStorageImp(
+    std::shared_ptr<KVStorageClient> client, std::shared_ptr<Cache> cache)
+    : client_(client), cache_(cache), discardMetric_() {}
+```
+
+LRU缓存实现是在src\common\lru_cache.h:LRUCache中，这里不再详细分析，可以自行查看相关代码。
+
+使用示例：
+```
+// src\mds\nameserver2\namespace_storage.cpp
+StoreStatus NameServerStorageImp::GetFile(InodeID parentid,
+                                          const std::string &filename,
+                                          FileInfo *fileInfo) {
+    std::string storeKey;
+    if (GetStoreKey(FileType::INODE_PAGEFILE, parentid, filename, &storeKey)  // 根据文件类型等信息编码key
+        != StoreStatus::OK) {
+        LOG(ERROR) << "get store key failed, filename = " << filename;
+        return StoreStatus::InternalError;
+    }
+
+    int errCode = EtcdErrCode::EtcdOK;
+    std::string out;
+    if (!cache_->Get(storeKey, &out)) {    // 通过key查缓存，没有命中
+        errCode = client_->Get(storeKey, &out);    // 从etcd查询
+
+        if (errCode == EtcdErrCode::EtcdOK) {
+            cache_->Put(storeKey, out);    // 文件信息保存到缓存
+        }
+    }
+    ......
+}
+```
+
+#### CurveFS：
+**1）client端**
+
+client端缓存了inode和dentry信息，缓存可以极大地减少对metaserver的查询次数，节省大量的RPC耗时，从而显著降低IO时延，以inode缓存举例（LRU缓存实现是在src\common\lru_cache.h:LRUCache中，这里不再详细分析，可以自行查看相关代码。）：
+```
+// curvefs\src\client\fuse_client.h
+class FuseClient {
+ public:
+    FuseClient()
+      : mdsClient_(std::make_shared<MdsClientImpl>()),
+        metaClient_(std::make_shared<MetaServerClientImpl>()),
+        inodeManager_(std::make_shared<InodeCacheManagerImpl>(metaClient_)),  // 初始化缓存管理模块
+        dentryManager_(std::make_shared<DentryCacheManagerImpl>(metaClient_)),
+        dirBuf_(std::make_shared<DirBuffer>()),
+        fsInfo_(nullptr),
+        mdsBase_(nullptr),
+        isStop_(true),
+        init_(false),
+        enableSumInDir_(false) {}
+    ......
+}
+
+// curvefs\src\client\inode_cache_manager.h
+class InodeCacheManagerImpl : public InodeCacheManager {
+ public:
+    InodeCacheManagerImpl()
+      : metaClient_(std::make_shared<MetaServerClientImpl>()),
+        iCache_(nullptr) {}
+
+    explicit InodeCacheManagerImpl(
+        const std::shared_ptr<MetaServerClient> &metaClient)
+      : metaClient_(metaClient),
+        iCache_(nullptr) {}
+
+    CURVEFS_ERROR Init(uint64_t cacheSize, bool enableCacheMetrics) override {  // 初始化cache管理对象
+        if (enableCacheMetrics) {
+            iCache_ = std::make_shared<
+                LRUCache<uint64_t, std::shared_ptr<InodeWrapper>>>(cacheSize,
+                    std::make_shared<CacheMetrics>("icache"));
+        } else {
+            iCache_ = std::make_shared<
+                LRUCache<uint64_t, std::shared_ptr<InodeWrapper>>>(cacheSize);
+        }
+        return CURVEFS_ERROR::OK;
+    }
+
+    CURVEFS_ERROR GetInode(uint64_t inodeid,
+        std::shared_ptr<InodeWrapper> &out) override;    // NOLINT
+    ......
+}
+
+// curvefs\src\client\fuse_client.cpp
+CURVEFS_ERROR FuseClient::Init(const FuseClientOption &option) {
+    ......
+    CURVEFS_ERROR ret3 = inodeManager_->Init(option.iCacheLruSize, option.enableICacheMetrics);  // 初始化cache空间
+    if (ret3 != CURVEFS_ERROR::OK) {
+        return ret3;
+    }
+    ret3 = dentryManager_->Init(option.dCacheLruSize, option.enableDCacheMetrics);
+    return ret3;
+}
+```
+
+用法示例：
+```
+// curvefs\src\client\fuse_client.cpp
+CURVEFS_ERROR FuseClient::FuseOpLookup(fuse_req_t req, fuse_ino_t parent,
+                                       const char *name, fuse_entry_param *e) {
+    ......
+    Dentry dentry;
+    CURVEFS_ERROR ret = dentryManager_->GetDentry(parent, name, &dentry);  // 查询缓存的dentry
+    ......
+    std::shared_ptr<InodeWrapper> inodeWrapper;
+    fuse_ino_t ino = dentry.inodeid();
+    ret = inodeManager_->GetInode(ino, inodeWrapper);  // 查询缓存的inode
+    ......
+}
+// curvefs\src\client\inode_cache_manager.cpp
+CURVEFS_ERROR InodeCacheManagerImpl::GetInode(uint64_t inodeid,
+    std::shared_ptr<InodeWrapper> &out) {
+    NameLockGuard lock(nameLock_, std::to_string(inodeid));
+    bool ok = iCache_->Get(inodeid, &out);    // 查缓存的inode信息
+    ......
+    Inode inode;
+    MetaStatusCode ret2 = metaClient_->GetInode(fsId_, inodeid, &inode);    // 如果缓存未命中，查询metaserver中的inode信息
+    ......
+    out = std::make_shared<InodeWrapper>(
+        std::move(inode), metaClient_);
+
+    std::shared_ptr<InodeWrapper> eliminatedOne;
+    bool eliminated = iCache_->Put(inodeid, out, &eliminatedOne);  // 将inode信息保存到缓存中，返回淘汰的inode
+    if (eliminated) {
+        eliminatedOne->FlushAsync();
+    }
+    return CURVEFS_ERROR::OK;
+}
+```
+
+**2）metaserver端**
+
+metaserver端实现了元数据内存全缓存，或者说当前是把所有元数据信息加载到内存中进行管理，并通过raft来实现持久化，当客户端发起修改元数据请求时，metaserver先写入raft的wal，之后再on_apply的时候更新内存中的元数据信息，然后定期通过raft snapshot来dump内存中的数据到硬盘，故障或者宕机时从snapshot恢复到内存中，之后再从其他节点上同步最新数据。基于rocksdb的元数据存储引擎目前在开发中，2.2版本将会支持。
+这里以全内存元数据存储方式介绍元数据缓存模式（内存版本元数据引擎具体实现的类是MemoryInodeStorage，实际上已经不能算是缓存了，就是内存版本的元数据存储引擎），其初始化过程为：
+```
+// curvefs\src\metaserver\copyset\copyset_node.cpp
+int CopysetNode::on_snapshot_load(braft::SnapshotReader* reader) {
+    ......
+    // load metadata
+    metaStore_->Clear();
+    std::string metadataFile = reader->get_path() + "/" + kMetaDataFilename;
+    if (options_.localFileSystem->FileExists(metadataFile)) {
+        if (!metaStore_->Load(metadataFile)) {    // 加载元数据到内存
+    ......
+}
+// curvefs\src\metaserver\metastore.cpp
+bool MetaStoreImpl::Load(const std::string& pathname) {
+    ......
+    // Load from raft snap file to memory
+    WriteLockGuard writeLockGuard(rwLock_);
+    auto succ = LoadFromFile(pathname, callback);
+    if (!succ) {
+        partitionMap_.clear();
+        LOG(ERROR) << "Load metadata failed.";
+    }
+    ......
+}
+// curvefs\src\metaserver\storage.h
+template<typename Callback>
+inline bool LoadFromFile(const std::string& pathname,
+                         Callback callback) {
+    auto dumpfile = DumpFile(pathname);
+    if (dumpfile.Open() != DUMPFILE_ERROR::OK) {
+        return false;
+    }
+
+    auto defer = absl::MakeCleanup([&dumpfile]() { dumpfile.Close(); });
+
+    auto iter = dumpfile.Load();  // 加载dump的metadata文件，并遍历解析
+    for (iter->SeekToFirst(); iter->Valid(); iter->Next()) {
+        auto key = iter->Key();
+        auto value = iter->Value();
+
+        auto ret = Extract(key);
+        auto entryType = ret.first;
+        auto partitionId = ret.second;
+        switch (entryType) {
+            CASE_TYPE_CALLBACK(INODE, Inode);
+            CASE_TYPE_CALLBACK(DENTRY, Dentry);
+            CASE_TYPE_CALLBACK(PARTITION, PartitionInfo);
+            CASE_TYPE_CALLBACK(PENDING_TX, PrepareRenameTxRequest);
+            // TODO(Wine93): add pending tx
+            default:
+                LOG(ERROR) << "Unknown entry type, key = " << key;
+                return false;
+        }
+    }
+
+    return dumpfile.GetLoadStatus() == DUMPFILE_LOAD_STATUS::COMPLETE;
+}
+// 以inode的加载为例
+// curvefs\src\metaserver\metastore.cpp
+bool MetaStoreImpl::LoadInode(uint32_t partitionId, void* entry) {
+    auto partition = GetPartition(partitionId);
+    ......
+    auto inode = reinterpret_cast<Inode*>(entry);
+    MetaStatusCode rc = partition->InsertInode(*inode);
+    ......
+}
+// curvefs\src\metaserver\partition.cpp
+MetaStatusCode Partition::InsertInode(const Inode& inode) {
+    if (!IsInodeBelongs(inode.fsid(), inode.inodeid())) {
+        return MetaStatusCode::PARTITION_ID_MISSMATCH;
+    }
+
+    return inodeManager_->InsertInode(inode);
+}
+// curvefs\src\metaserver\inode_manager.cpp
+MetaStatusCode InodeManager::InsertInode(const Inode &inode) {
+    ......
+    // 2. insert inode
+    MetaStatusCode ret = inodeStorage_->Insert(inode);  // inodeStorage_就是MemoryInodeStorage，是在Partition对象构造的时候创建的
+    ......
+}
+```
+
+**3）mds端**
+
+暂未使用缓存
+
+### 数据内存缓存
+
+**CurveBS：**
+
+CurveBS目前并没有实现专门数据缓存模块或者数据结构，所有数据都是从客户端接收上层应用读写请求后，直接转发到chunkserver端，进行引擎层的读写操作，唯一能算作数据缓存的就是内核的pagecache了，因为CurveBS的存储引擎是基于ext4文件系统的，所以对chunkfile的读写实质上是ext4文件系统的IO读写操作，pagecache天然生效，这块也不再细述，感兴趣的话可以自行查阅相关资料。
+
+**CurveFS：**
+
+这里重点讲一下CurveFS FUSE client端的数据内存缓存机制。
+
+针对S3存储后端的数据缓存分为4个层级：`FsCacheManager --> FileCacheManager --> ChunkCacheManager --> DataCache`，通过inodeId找到file，通过index找到chunk，然后通过offset~len找到是否有合适的datacache或者new datacache，前3个层级都是保存的下一个层级的指针，只有datacache才分配或管理实际的缓存buffer。相关class定义在`curvefs\src\client\s3\client_s3_cache_manager.h`中。
+
+相关流程的处理逻辑为：
+
+**1）Write流程**
+
+1.  加锁，根据inode和fsid找到对应的fileCacheManager，如果没有则生成新的fileCacheManager，解锁，调用fileCacheManager的Write函数（S3ClientAdaptorImpl::Write --> FsCacheManager::FindOrCreateFileCacheManager --> FileCacheManager::Write）
+2. 根据请求offset，计算出对应的chunk index和chunkPos；将请求拆分成多个chunk的WriteChunk调用（FileCacheManager::Write）
+3. 考虑到同一个client同一个文件同时只能一个线程进行文件写，所以在Write函数中加写锁（FileCacheManager::WriteChunk）
+4. 在WriteChunk内，根据index找到对应的ChunkCacheManager，根据请求的chunkPos和len从dataCacheMap中找到一个可写的DataCache：
+    * 4.1） chunkPos~len的区间和当前DataCache有交集（包括刚好是边界的情况）即可写。
+    * 4.2） 同时计算后续的多个DataCache是否和chunkPos~len有交集，如果有则一并获取（FileCacheManager::WriteChunk）
+5. 如果有可写的DataCache，则调用Write接口将数据合并到DataCache中；如果没有可写的DataCache则new一个，加入到ChunkCacheManager的Map中（FileCacheManager::WriteChunk）
+6. 完成后返回成功
+
+2）Read流程
+1. 加锁，根据inode和fsid找到对应的fileCacheManager，如果没有则生成新的fileCacheManager，解锁，调用fileCacheManager的Read函数（S3ClientAdaptorImpl::Read --> FsCacheManager::FindOrCreateFileCacheManager --> FileCacheManager::Read）
+2. 根据请求offset，计算出对应的chunk index和chunkPos。将请求拆分成多个chunk的ReadChunk调用（FileCacheManager::Read）
+3. 在ReadChunk内，根据index找到对应的ChunkCacheManager，根据请求的chunkPos和len从dataCacheMap中找到一个可读的DataCache，由于DataCache都是最小粒度为blockSize的缓存，所以存在3种情况：要读的chunkPos~len的区间全部被缓存，部分被缓存，以及无缓存。将缓存部分buf直接copy到接口的buf指针对应的偏移位置，无缓存或者说未命中的部分保存到4. ReadRequest vector（FileCacheManager::ReadChunk）
+5. 遍历未命中的ReadRequest vector，根据每个request的offset找到inode中对应index的S3ChunkInfoList，根据S3ChunkInfoList构建s3ReadRequest，最后生成S3ReadRequest vector（FileCacheManager::Read）
+6. 遍历S3ReadRequest vector中request，采用异步接口（ReadFromS3）读取数据（FileCacheManager::Read）
+7. 等待所有的request返回，更新读缓存（FileCacheManager::ReadFromS3），获取返回数据填充readBuf（FileCacheManager::Read）
+
+针对CurveBS volume后端的数据缓存：TODO
+
+### 数据磁盘缓存
+CurveFS client端（当前支持S3Client，CurveBS Volume Client后续会支持）的数据磁盘缓存的设计文档可参考：
+* https://github.com/opencurve/curve/blob/master/docs/cn/diskcache_design.md
+
+本地磁盘缓存分为读写两种类型，可通过配置项diskCache.maxUsableSpaceBytes控制缓存总容量，并且支持IO限速（可参考1.6节相关内容）。
+
+这里仅对读写流程做简单介绍，首先看写流程：
+1. S3Client模块接收到写入后先写入写内存缓存页，如果满足持久化的条件后，那么则准备持久化（DataCache::Flush）
+2. 如果未配置本地硬盘作为写缓存，那么直接持久化到远端的对象存储；如果配置了本地硬盘作为写缓存，那么则尝试先写入本地硬盘写缓存目录（DataCache::Flush --> S3ClientAdaptorImpl::IsReadWriteCache && DiskCacheManager::IsDiskCacheFull）
+3. 写本地硬盘缓存目录之前先判断缓存目录容量是否已达到阈值，如果已经达到阈值，那么则直接写入到远端对象存储（DiskCacheManager::IsDiskCacheFull）；否则，则写入到本地硬盘写缓存目录中（DiskCacheManagerImpl::Write）
+4. 文件写入本地硬盘写缓存目录后，从本地硬盘读缓存目录做一个硬链接链接到该文件（DiskCacheManagerImpl::WriteDiskFile --> DiskCacheRead::LinkWriteToRead）
+5. 本次io在本地硬盘缓存目录写入成功之后，异步上传模块会适时把本地硬盘写缓存目录中的文件上传到远端对象存储集群（DiskCacheManager::AsyncUploadEnqueue丢队列，之后在DiskCacheWrite::AsyncUploadFunc异步上传），上传成功后，删除本地写缓存目录中的对应文件（硬链接方式保留读缓存）（DiskCacheWrite::UploadFile --> DiskCacheWrite::RemoveFile）
+6. 同时，缓存清理模块会定时检查本地硬盘缓存目录容量情况，如果容量已经达到阈值了，则进行文件的清理工作（只清理读缓存，写缓存对象如果存在表示还未上传，需要等待上传完成）（DiskCacheManager::TrimRun --> DiskCacheManager::TrimCache）
+
+读数据的流程：
+
+可以简单描述为首先尝试从内存缓存中读，如果读不到，则尝试从S3后端读取，并且在读取过程中会首先查询本地磁盘读缓存是否存在，如果存在则读取本地缓存数据后返回，否则从S3后端读取。`（FuseS3Client::FuseOpRead --> S3ClientAdaptorImpl::Read --> FileCacheManager::Read --> FileCacheManager::ReadFromS3 --> DiskCacheManagerImpl::Read --> DiskCacheManager::ReadDiskFile --> DiskCacheRead::ReadDiskFile）`
+
+## Throttle
+
+### CurveFS S3 client限流
+**1、内存缓存使用超出警戒线处理**
+
+写入线程会进行sleep等待缓存下刷到S3或者本地磁盘缓存，sleep时间通过公式计算得出（sleep time = base sleep time * exceed ratio * factor；其中base sleep time为配置项，默认值500us；exceed ratio = mem buffer used ratio - nearfull ratio，其中nearfull ratio为配置项，默认值70；factor = pow(2, exceed ratio/10)），通过计算公式也可以看出，内存缓存使用量超出警戒线越多，sleep等待时间就越长。这部分限流逻辑目前仅是通过sleep等待来实现，后续要考虑通过更完善的限流模块来解决，防止写入性能的大幅震荡，使得写入性能尽量平滑稳定。这部分代码逻辑是在curvefs\src\client\s3\client_s3_adaptor.cpp:S3ClientAdaptorImpl::Write函数中，实现比较简单不再细述。
+
+**2、client端QoS限流（含数据面和本地磁盘缓存）**
+
+详细设计文档可以参考：
+* https://github.com/opencurve/curve/blob/master/docs/cn/curvefs_qos.md#%E6%BC%8F%E6%A1%B6
+
+QoS限流模块统一实现在src\common\throttle.cpp:Throttle类中（依赖src\common\leaky_bucket.cpp），其使用了双漏桶（逻辑概念，实际上是只有一个桶，通过level和burstLevel来分别控制普通流量和突发流量的水位）算法来实现普通限速以及突发流量控制功能。基本流程是初始化漏桶用来存放IO请求所需的tokens（每个请求所需的token数量是不同的，比如限制qps的每个请求需要一个token，限制bps的则根据请求的length确定所需token），client把token放入漏桶中（level和burstLevel都增加水位）。漏桶中剩余容量为min(普通流量容量-level，突发流量容量-burstLevel)，漏桶会设置定时器反复的根据设定的interval来处理漏桶中的请求（普通流量流速低于突发流量流速），因此一般来说漏桶的剩余可用容量为普通流量剩余量，保证尽量不突发或突发流量持续时间可控，使得请求可以尽量平滑的被处理掉。
+
+漏桶的初始化示例：
+```
+// src\common\s3_adapter.cpp
+void S3Adapter::Init(const S3AdapterOption &option) {
+    ......
+    ReadWriteThrottleParams params;   // 初始化QoS限制参数，只设置了普通流量，未这是突发流量，因此不支持burst
+    params.iopsTotal.limit = option.iopsTotalLimit;
+    params.iopsRead.limit = option.iopsReadLimit;
+    params.iopsWrite.limit = option.iopsWriteLimit;
+    params.bpsTotal.limit = option.bpsTotalMB * kMB;
+    params.bpsRead.limit = option.bpsReadMB * kMB;
+    params.bpsWrite.limit = option.bpsWriteMB * kMB;
+    // 设置突发流量的示例可以参考：curvefs\src\client\s3\disk_cache_manager.cpp:DiskCacheManager::InitQosParam()
+    throttle_ = new Throttle();
+    throttle_->UpdateThrottleParams(params);   // 限制FUSE client请求（qps、bps）
+
+    inflightBytesThrottle_.reset(new AsyncRequestInflightBytesThrottle(  // 限制S3异步请求qps
+        option.maxAsyncRequestInflightBytes == 0
+            ? UINT64_MAX
+            : option.maxAsyncRequestInflightBytes));
+}
+// src\common\throttle.cpp
+const std::vector<Throttle::Type> kDefaultEnabledThrottleTypes = {
+    Throttle::Type::IOPS_TOTAL, Throttle::Type::IOPS_READ,
+    Throttle::Type::IOPS_WRITE, Throttle::Type::BPS_TOTAL,
+    Throttle::Type::BPS_READ,   Throttle::Type::BPS_WRITE};
+
+Throttle::Throttle() : throttleParams_(), throttles_() {
+    for (auto type : kDefaultEnabledThrottleTypes) {
+        throttles_.emplace_back(
+            type, false,
+            new common::LeakyBucket(ThrottleTypeToName(type)));
+    }
+}
+```
+
+请求入桶：
+
+```
+// src\common\s3_adapter.cpp
+int S3Adapter::PutObject(const Aws::String &key, const char *buffer,
+                         const size_t bufferSize) {
+    ......
+    if (throttle_) {
+        throttle_->Add(false, bufferSize);  // Throttle::CalcTokens --> LeakyBucket::Add --> LeakyBucket::Bucket::Add，add发现桶满了会wait（ThrottleClosure::wait）
+    }
+    ......
+}
+
+// src\common\leaky_bucket.cpp
+void LeakyBucket::Add(uint64_t tokens) {
+    ThrottleClosure done;
+    if (Add(tokens, &done)) {  // 漏桶可用容量不足则需要wait
+        done.Wait();
+    }
+}
+
+bool LeakyBucket::Add(uint64_t tokens, google::protobuf::Closure* done) {
+    std::lock_guard<bthread::Mutex> lock(mtx_);
+    if (bucket_.avg == 0) {
+        return false;
+    }
+
+    bool wait = false;
+    if (!pendings_.empty()) {  // 前面还有排队等待的请求
+        wait = true;
+        pendings_.emplace_back(tokens, done);   // 放到等待队列队尾
+    } else {
+        auto left = bucket_.Add(tokens);    // left表示剩余未能放入漏桶的请求或者说token数量
+        if (left > 0.0) {    // 容量不足放不下，剩下的需要等待
+            wait = true;
+            pendings_.emplace_back(left, done);
+        }
+    }
+
+    return wait;
+}
+
+double LeakyBucket::Bucket::Add(double tokens) {
+    ......
+    double available = 0;
+    levelInitial = false;
+    burstLevelInitial = false;
+    if (burst > 0) {   // 配置了突发流量
+        // if burst is enabled, available tokens is limit by two conditions
+        // 1. bucket-level is limited by bucket capacity which is calculate by [burst * burstSeconds]  // NOLINT
+        // 2. bucket-burst-level is limited by burst limit which is equal to [burst]  // NOLINT
+        available = std::max(
+            std::min(capacity - level, burst - burstLevel), 0.0);    // 前者控制突发流量的持续时间，后者控制突发流量的处理速度
+            // 在没有突发流量的情况下，burstLevel通常为0
+        if (available >= tokens) {    // 剩余容量充足
+            level += tokens;    // 普通流量水位增加
+            burstLevel += tokens;    // 突发流量水位同步增加
+
+            return 0;
+        } else {    // 剩余容量不足
+            level += available;
+            burstLevel += available;
+
+            return tokens - available;
+        }
+    } else {    // 未配置突发流量
+        // if burst is not enable, available token is limit only by bucket
+        // capacity which is equal to [avg]
+        available = std::max(avg - level, 0.0);  // 只关注普通流量可用情况
+        if (available >= tokens) {
+            level += tokens;    // 只增加普通流量水位
+            return 0;
+        } else {
+            level += available;
+            return tokens - available;
+        }
+    }
+}
+```
+
+处理桶中的请求（IO请求出桶）：
+```
+// src\common\leaky_bucket.cpp
+void LeakyBucket::RegisterLeakTask() {
+    timespec abstime = butil::milliseconds_from_now(FLAGS_bucketLeakIntervalMs);
+    timerId_ = timer_.schedule(&LeakyBucket::LeakTask, this, abstime);  // 配置定时器
+}
+
+void LeakyBucket::LeakTask(void* arg) {
+    LeakyBucket* throttle = static_cast<LeakyBucket*>(arg);
+
+    std::lock_guard<bthread::Mutex> lock(throttle->stopMtx_);
+    if (throttle->stopped_) {
+        throttle->stopCond_.notify_one();
+        return;
+    }
+
+    throttle->Leak();    // 漏水，也就是处理请求，之后水位会下降，可以放入新的请求token
+    throttle->RegisterLeakTask();    // 再次设置定时器
+}
+
+void LeakyBucket::InitTimerThread() {    // 初始化定时器
+    bthread::TimerThreadOptions options;
+    options.bvar_prefix = "leaky_bucket_throttle";
+    int rc = timer_.start(&options);
+    if (rc == 0) {
+        LOG(INFO) << "init throttle timer thread success";
+    } else {
+        LOG(FATAL) << "init throttle timer thread failed, " << berror(rc);
+    }
+}
+
+void LeakyBucket::Leak() {
+    std::deque<PendingRequest> tmpPendings;
+
+    {
+        std::lock_guard<bthread::Mutex> lock(mtx_);
+        bucket_.Leak();  // 开始漏水 --> LeakyBucket::Bucket::Leak()
+
+        while (!pendings_.empty()) {   // 处理排队等待的请求
+            auto& request = pendings_.front();
+            double left = bucket_.Add(request.left);
+            if (left > 0.0) {
+                request.left = left;
+                break;
+            }
+
+            tmpPendings.push_back(std::move(pendings_.front()));
+            pendings_.pop_front();
+        }
+    }
+
+    for (auto& b : tmpPendings) {
+        b.done->Run();  // 通知等待线程请求已入桶，可以继续后续流程
+    }
+}
+
+void LeakyBucket::Bucket::Leak() {
+    ......
+    BucketInitial();  // 处理瞬时流量可能超过期望峰值的问题
+    if (levelInitial)
+        return;
+
+    double leak = static_cast<double>(avg) * FLAGS_bucketLeakIntervalMs /
+                  TimeUtility::MilliSecondsPerSecond;    // 普通流量漏水量
+    level = std::max(level - leak, 0.0);    // 普通流量水位
+    VLOG(9) << "leak is: " << leak
+            << ", level is: " << level;
+    if (burst > 0) {
+        BucketInitial(true);
+        if (burstLevelInitial)
+            return;
+
+        leak = static_cast<double>(burst) * FLAGS_bucketLeakIntervalMs /
+               TimeUtility::MilliSecondsPerSecond;    // 突发流量漏水量，其中 burst > avg
+        burstLevel = std::max(burstLevel - leak, 0.0);    // 突发流量水位，由于漏水速率更快，所以burstLevel < level，并且通常为0
+        VLOG(9) << "leak is: " << leak
+                << ", burstLevel is: " << burstLevel;
+    }
+}
+```
+
+**3、本地磁盘缓存目录容量限制**
+
+目录容量限制逻辑比较简单，首先在客户端启动时配置一个可用空间总量，并用df -sb命令获取一次配置的缓存目录已用容量（DiskCacheManager::SetDiskInitUsedBytes），然后在写入或者清理缓存文件时同步更新缓存空间使用量，另外启动trim线程定期检查目录已用容量（DiskCacheManager::TrimCache），如果超出full水位则开始清理缓存，清理到安全水位为止。在IO写入流程中，则在write或flush流程中检查是不是有可用磁盘缓存空间，如没有则sleep等待或者直接上传到后端S3存储引擎（S3ClientAdaptorImpl::Write、DataCache::Flush等）。
+```
+// curvefs\src\client\common\config.cpp
+void InitDiskCacheOption(Configuration *conf,
+                         DiskCacheOption *diskCacheOption) {
+    ......
+    conf->GetValueFatalIfFail("diskCache.fullRatio",
+                              &diskCacheOption->fullRatio);    // 开始清理缓存空间的起始容量百分比，
+    // 需要注意的是这里的百分比是相对缓存磁盘的总容量来说的，而不是下面配置的最多可用容量的百分比，下同
+    // 举例来说，1块1T容量的盘用作缓存盘，共有3个fuse客户端共用这块缓存盘，full百分比是80，那么当磁盘使用量达到800G的时候就开始清理缓存
+    // 因为缓存空间可能会被超卖或者超分配，比如3个fuse客户端各配置500G缓存总空间，如果按各自的80%水位来发起清理操作，1.5T*0.8=1.2T，则会导致磁盘容量提前用满
+    conf->GetValueFatalIfFail("diskCache.safeRatio",
+                              &diskCacheOption->safeRatio);    // 缓存空间清理的终止容量百分比
+    conf->GetValueFatalIfFail("diskCache.maxUsableSpaceBytes",
+                              &diskCacheOption->maxUsableSpaceBytes);    // 最多可用的缓存空间容量
+    ......
+}
+// curvefs\src\client\s3\disk_cache_manager.cpp
+bool DiskCacheManager::IsDiskCacheFull() {
+    int64_t ratio = diskFsUsedRatio_.load(std::memory_order_seq_cst);
+    uint64_t usedBytes = GetDiskUsedbytes();    // 历史统计值，非实时命令行查询
+    if (ratio >= fullRatio_ || usedBytes >= maxUsableSpaceBytes_) {
+        VLOG(3) << "disk cache is full"
+                << ", ratio is: " << ratio << ", fullRatio is: " << fullRatio_
+                << ", used bytes is: " << usedBytes;
+        return true;
+    }
+    return false;
+}
+
+int DiskCacheManager::WriteDiskFile(const std::string fileName, const char *buf,
+                                    uint64_t length, bool force) {
+    // write throttle
+    diskCacheThrottle_.Add(false, length);
+    int ret = cacheWrite_->WriteDiskFile(fileName, buf, length, force);
+    if (ret > 0)
+        AddDiskUsedBytes(ret);    // 更新已用容量的统计值
+    return ret;
+}
+```
+
+### 服务端限流
+**1）CurveBS ChunkServer端**
+
+chunkserver端支持限制inflight io数量，默认限制5000个，可通过配置项（copyset.max_inflight_requests，配置项名称有点不恰当，实际与copyset无关，已提issue后续解决）进行修改。具体实现逻辑是每次接收到IO请求就统计记录当前chunkserver inflight的请求数量，然后与配置的限制值比较，超出则返回客户端错误，实现比较简单，这里不再细述。
+相关class为：src\chunkserver\inflight_throttle.h:InflightThrottle。
+chunkserver inflight请求超出限制之后返回的错误码为：CHUNK_OP_STATUS::CHUNK_OP_STATUS_OVERLOAD，客户端收到这个错误码之后会sleep等待一定时间后进行retry。
+
+**2）CurveBS MDS端**
+
+暂无相关实现
+
+**3）CurveBS SnapshotCloneServer端**
+
+接收请求的服务端没有限流（可以在Nginx服务器上增加限流插件来实现），但是在S3上传模块有限流，相关限流参数在s3.conf中配置（如s3.throttle.iopsTotalLimit=5000），代码中初始化操作是在src\common\s3_adapter.cpp:S3Adapter::Init中（UpdateThrottleParams），限流算法与1.6.1节中描述的CurveFS client端QoS限流方案完全一致，这里不再细述。
+
+**4）CurveFS MDS端**
+
+暂无相关实现
+
+**5）CurveFS MataServer端**
+
+与第一小节中描述的chunkserver端实现完全相同。
+
+
+### CurveBS卷QoS控制
+**1）卷QoS的设置方法**
+```
+$ curve_ops_tool update-throttle --example
+Example:
+curve_ops_tool update-throttle -fileName=/test -throttleType=(IOPS_TOTAL|IOPS_READ|IOPS_WRITE|BPS_TOTAL|BPS_READ|BPS_WRITE) -limit=20000 [-burst=30000] [-burstLength=10]
+```
+每次可以设置一项类型的QoS参数（如IOPS_TOTAL或IOPS_READ）。
+
+QoS更新流程不再详细描述，src\tools\namespace_tool.cpp:NameSpaceTool::RunCommand函数中会调用到MDS服务的RPC接口UpdateFileThrottleParams把QoS信息持久化到卷信息fileInfo中（最终存储到etcd）。
+
+**2）卷QoS生效逻辑**
+
+设置好QoS后，如果配置了QoS开关（throttle.enable=True），IOManager4File::Initialize中会初始化Throttle类throttle_.reset(new common::Throttle())，之后在Open卷的时候会从MDS返回卷的相关信息，其中就包括了QoS参数信息，之后就把这些信息缓存到客户端中用来对卷的IO操作限流：
+```
+// src\client\file_instance.cpp
+int FileInstance::Open(const std::string& filename,
+                       const UserInfo& userinfo,
+                       std::string* sessionId) {
+    ......
+    ret = mdsclient_->OpenFile(filename, finfo_.userinfo, &finfo_, &lease);
+    if (ret == LIBCURVE_ERROR::OK) {
+        iomanager4file_.UpdateFileThrottleParams(finfo_.throttleParams);
+        ret = leaseExecutor_->Start(finfo_, lease) ? LIBCURVE_ERROR::OK
+                                                   : LIBCURVE_ERROR::FAILED;
+    ......
+}
+如果卷已经在使用中（已经Open过），则通过租约续期操作定期获取卷的QoS参数信息来缓存到客户端中：
+// src\client\lease_executor.cpp
+bool LeaseExecutor::RefreshLease() {
+    ......
+        CheckNeedUpdateFileInfo(response.finfo);
+    ......
+}
+void LeaseExecutor::CheckNeedUpdateFileInfo(const FInfo& fileInfo) {
+    ......
+    // update throttle params
+    iomanager_->UpdateFileThrottleParams(fileInfo.throttleParams);
+}
+```
+
+**3）限流方案（QoS算法）**
+
+从上一小节可以看出，CurveBS卷的QoS限流算法与1.6.1节中描述的CurveFS client端QoS限流方案完全一致，这里不再细述。
+
+## Filepool（chunk预分配）
+### chunkfilepool
+参考资料：
+* https://github.com/opencurve/curve/blob/master/docs/cn/chunkserver_design.md#224-chunkfilepool
+
+简单来说就是预先分配一批chunkfile文件并且覆盖写一遍，之后copyset分配空间的时候从这批chunkfile里面mv到其目录下使用，这么做的好处主要就是可以减少写入IO的放大。
+由于是在部署阶段预分配，代码流程里基本不涉及这块，只涉及是从chunkfilepool中挑选chunkfile使用还是新创建chunkfile。
+
+### walfilepool
+
+与chunkfilepool逻辑类似，只是用途的区别，walfile是指raft的log文件。walfilepool可以和chunkfilepool共用，部署阶段可以配置这个选项walfilepool.use_chunk_file_pool，copyset.raft_log_uri=curve://./0/copysets这个配置项表示是否开启walfilepool，curve表示开启，local表示不开启。
+
+## Locks
+Curve锁类型定义在src\common\concurrent\concurrent.h中，主要包括：
+
+C++标准锁类型或同步原语的封装：
+* Atomic：std::atomic<T>
+* Mutex：std::mutex
+* ConditionVariable：std::condition_variable
+
+Curve自定义锁类型（继承自pthread或bthread锁）或组件（具体实现是在src\common\concurrent\rw_lock.h，src\common\concurrent\spinlock.h）：
+* RWLock：读写锁
+* SpinLock：自旋锁
+* ReadLockGuard：读锁lock guard
+* WriteLockGuard：写锁lock guard
+
+关于读写锁可以参考：
+* pthread：https://developer.aliyun.com/article/256578
+* bthread：https://github.com/apache/incubator-brpc/issues/1152
+
+brpc上游分支没有实现bthread_rwlock_init等函数，Curve则是对brpc打了补丁：
+* thirdparties\brpc\brpc.patch，https://github.com/apache/incubator-brpc/pull/1034
+
+关于自旋锁可以参考：
+* https://zh.wikipedia.org/wiki/%E8%87%AA%E6%97%8B%E9%94%81
+关于lock guard可以参考：
+* https://www.apiref.com/cpp-zh/cpp/thread/lock_guard.html
+
+自旋锁通常用于短时间的互斥场景，目前只用在src\client\metacache_struct.h中，用于更新client端的metacache中的copyset对应的chunkserver信息，更新操作会加锁。
+读写锁通常用于读写公共资源共存的场景，这样可以做到尽量保证读不受锁的限制，减少对读多写少场景的读性能影响。读写锁使用场景非常多，比如基本所有的缓存更新和查询场景都会用到，更新缓存加写锁，查询缓存加读锁，很显然在缓存场景下查询缓存的次数要远远多于更新缓存次数，因此使用读写锁就非常合适。简单举例：
+```
+// src\client\metacache.cpp
+MetaCacheErrorType MetaCache::GetChunkInfoByIndex(ChunkIndex chunkidx,
+                                                  ChunkIDInfo* chunxinfo) {
+    ReadLockGuard rdlk(rwlock4ChunkInfo_);
+    auto iter = chunkindex2idMap_.find(chunkidx);
+    if (iter != chunkindex2idMap_.end()) {
+        *chunxinfo = iter->second;
+        return MetaCacheErrorType::OK;
+    }
+    return MetaCacheErrorType::CHUNKINFO_NOT_FOUND;
+}
+
+void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
+                                       const ChunkIDInfo& cinfo) {
+    WriteLockGuard wrlk(rwlock4ChunkInfo_);
+    chunkindex2idMap_[cindex] = cinfo;
+}
+```
+
+## 内存管理
+默认的glibc malloc、free等内存分配、回收接口实现方案，在空间分配性能、空间回收效率（回收率和回收及时性）、空间碎片化程度以及多线程场景下的表现等方面都有一定的不足，因此业界开发了jemalloc、tcmalloc等的内存管理库，经过我们根据chunkserver的内存使用模型下的对比测试，我们默认使用jemalloc库（5.2.1版本优于4.5.0，但会占用更多的CPU资源），其次推荐tcmalloc。
+关于jemalloc的使用方法，我们会在部署过程中创建docker容器时设置LD_PRELOAD环境变量，预加载jemalloc库：
+* https://github.com/opencurve/curveadm/blob/master/internal/task/task/common/create_container.go#L203
+
+关于jemalloc的介绍：
+* https://zhuanlan.zhihu.com/p/48957114
+
+关于tcmalloc的介绍：
+* https://zhuanlan.zhihu.com/p/29216091
+
+## 对外接口
+### CurveBS
+对外提供了数据面SDK（C语言）和管控面SDK（Python语言），均为动态库方式，其中数据面SDK主要是给Qemu虚拟机进程使用，管控面SDK主要是给OpenStack或其他管控服务使用。
+
+数据面SDK使用示例：
+* https://github.com/opencurve/curve-qemu-block-driver
+
+管控面SDK使用示例：
+* https://github.com/opencurve/curve-cinder
+
+数据面SDK目前有两种实现方案，一种是通过brpc直接对接CurveBS集群；另一种是经过本地的Unix domain socket对接nebd-server，经过nebd-server中转后通过brpc对接CurveBS集群，这种方案的的好处是可以动态升级数据面SDK（与Qemu对接的接口变动很小，也很轻量，因此如果需要更新客户端SDK只需要重启nebd-server即可，Qemu不需要重启），另一方面的好处是可以收敛客户端到CurveBS集群的网络连接数量，同一台计算节点上的多台Qemu虚拟机可以共用同一个与chunkserver的连接，详细设计可参考：
+* https://github.com/opencurve/curve/blob/master/docs/cn/nebd.md 。
+
+对应两种实现方案的头文件分别是：
+* 非nebd方式：src\client\libcbd.h
+* nebd方式：nebd\src\part1\libnebd.h
+
+管控面SDK源码在curvefs_python\curvefs.py，Python只是一层封装，最终仍然是调用的C接口。
+
+### CurveFS
+暂未提供相关SDK，后续会发布。
+
+## 代码目录结构
+由于Curve项目之前只有CurveBS，因此一些目录结构也都是只考虑了BS项目，当前我们新增了CurveFS，所以目录结构目前有点乱，后续我们会进行相应的整理优化。
+```
+.
+├── bazel                       // CurveBS第三方组件bazel编译配置
+├── conf                        // CurveBS配置文件示例
+├── coverage                    // 覆盖率统计脚本
+├── curve-ansible               // CurveBS ansible部署工具，已废弃，请使用curveadm部署
+├── curve-chunkserver           // Debian环境下CurveBS各组件服务deb打包配置，下同
+├── curve-mds
+├── curve-monitor
+├── curve-nginx
+├── curve-sdk
+├── curve-snapshotcloneserver
+├── curve-snapshotcloneserver-nginx
+├── curve-tools
+├── curvefs                     // CurveFS 目录
+│   ├── conf                    // CurveFS 配置文件示例
+│   ├── devops                  // CurveFS ansible部署工具，已废弃，请使用curveadm部署
+│   ├── docker                  // CurveFS docker镜像制作相关，Dockfile及entrypoint.sh
+│   ├── proto                   // CurveFS brpc proto文件
+│   ├── src                     // CurveFS 源码目录
+│   │   ├── client              // CurveFS client端源码，进程为curve-fuse
+│   │   ├── common              // CurveFS 通用组件源码
+│   │   ├── mds                 // CurveFS MDS源码，进程为curvefs-mds
+│   │   ├── metaserver          // CurveFS 源码，进程为curvefs-mdsmetasermetaserver
+│   │   └── tools               // CurveFS 命令行工具源码，二进制为curvefs_tool
+│   ├── test                    // CurveFS 测试代码目录
+│   └── util                    // CurveFS 杂项工具及脚本
+├── curvefs_python              // CurveBS python sdk
+├── curvesnapshot_python        // CurveBS 快照工具python sdk
+├── deploy                      // CurveBS 旧的docker方式部署脚本，已废弃
+├── docker                      // CurveBS docker镜像制作相关，Dockfile及entrypoint.sh
+├── docs                        // 文档目录
+├── include                     // CurveBS 部分头文件目录
+├── k8s                         // CurveBS 内部业务对接依赖的deb打包脚本，对外无用
+├── monitor                     // CurveBS 监控配置相关
+│   ├── grafana                 // grafana 面板相关配置
+│   └── prometheus              // prometheus 面板相关配置
+├── nbd                         // CurveBS curve-nbd组件相关代码及打包配置
+├── nebd                        // CurveBS nebd-server组件相关代码及打包配置
+├── proto                       // CurveBS brpc proto文件
+├── robot                       // CurveBS 自动化故障测试相关代码
+├── src                         // CurveBS 源码目录
+│   ├── chunkserver             // CurveBS chunkserver源码
+│   ├── client                  // CurveBS client源码
+│   ├── common                  // CurveBS common组件源码
+│   ├── fs                      // CurveBS 本地文件系统操作相关源码，注意与CurveFS的区别
+│   ├── idgenerator             // CurveBS etcd批量id生成组件库
+│   ├── kvstorageclient         // CurveBS etcd client库
+│   ├── leader_election         // CurveBS 基于etcd的选主实现库，用来mds选主
+│   ├── mds                     // CurveBS mds源码
+│   ├── snapshotcloneserver     // CurveBS snapshotcloneserver源码
+│   └── tools                   // CurveBS 命令行工具源码
+├── test                        // CurveBS 测试代码
+├── thirdparties                // 第三方组件补丁
+├── tools                       // CurveBS 命令行工具代码
+└── util                        // CurveBS 编译安装打包等脚本
+```
+
+## 其他关键设计点？  --- 待定
+
+
+
+
+
 
 
 
