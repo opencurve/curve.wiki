@@ -1425,9 +1425,53 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 
 
 
-# 第二部分：CurveBS代码走读示例
+# 2. CurveBS代码走读示例
+## 2.1. NEBD
+## 2.2. 创建卷 --- 程义
+### 创建空卷 
+### 创建clone卷
+## 2.3. 读IO流程  --- 吴宏松
+### from sdk
+### from nbd
+### from qemu
+## 2.4. 写IO流程  --- 吴宏松
+### from sdk
+### from nbd
+### from qemu
+## 2.5. 创建卷快照流程  --- 胡遥
+## 2.6. 数据节点扩容流程
+目前CurveBS还不支持存储池内扩容，如果要扩容集群，可以新增存储池（逻辑池），与Ceph不同的是，CurveBS卷可以跨存储池分配空间，因此原有的存储池容量也可以通过扩容存储池来实现扩容。
+扩容新的存储池之后，资源上报流程？MDS处理流程？卷申请空间流程？
+
+## 2.7. 数据恢复流程   ---  胡遥
 
 
+## 2.8. 心跳上报流程
+CurveBS中目前只有chunkserver会上报心跳给MDS，因此这里只分析chunkserver的心跳上报流程。
 
-# 第三部分：CurveFS代码走读示例
+
+## 2.9. MDS选主流程
+
+
+# 3. CurveFS代码走读示例
+
+## 3.1. FUSE --- 陈威
+## 3.2. 创建文件系统 --- 程义
+## 3.3. 删除文件系统 --- 程义
+## 3.4. 创建inode --- 程义 
+## 3.5. 读IO流程
+### S3
+### curvebs volume
+## 3.6. 写IO流程
+### S3（王海）
+### curvebs volume
+
+
+## 3.7. 元数据节点扩容流程
+
+
+## 3.8. 元数据恢复流程
+metaserver数据的故障恢复流程
+
+## 3.9. MDS选主流程
 
