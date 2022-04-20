@@ -6,5 +6,5 @@
 * [Roadmap](Roadmap)
 * [Meetup slides](https://github.com/opencurve/curve-meetup-slides)
 * [Meetup playback](https://space.bilibili.com/700847536/channel/detail?cid=153949)
-* [Double Week Mettings](https://github.com/opencurve/curve/wiki/Double-Week-Mettings)
+* [Double Week Mettings](https://github.com/opencurve/curve-meetup-slides/tree/main/2022/Double%20Week%20Meetings)
 * [FAQ](CURVE-FAQ)
