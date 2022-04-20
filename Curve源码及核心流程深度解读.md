@@ -1,14 +1,14 @@
 
-# 第一部分：预备知识
+# 1. 预备知识
 
-## brpc （许超杰） TODO
+## 1.1. brpc （许超杰） TODO
 ### protobuf
 ### bthread & excution queue
 ### bvar&metric
-### client端主IO路径
+### client端主IO路径[ClosureGuard](https://github.com/apache/incubator-brpc/blob/master/docs/cn/server.md)
 ### server端主IO路径
 
-## braft（李小翠）TODO
+## 1.2. braft（李小翠）TODO
 ### IO流程
 ### statemachine
 ### applyindex
@@ -16,7 +16,7 @@
 ### 配置（成员）变更
 ### 对braft的改造
 
-## gflags及配置管理模块
+## 1.3. gflags及配置管理模块
 Curve由于历史遗留问题，一部分模块使用了自己编写的配置管理模块来管理配置项和配置文件，另一部分则使用了gflags进行管理，二者的区别主要是，gflags支持通过进程命令行、宏定义（支持默认值）、配置文件导入等方式来初始化配置项的值；而curve自己实现的配置管理模块则只支持从配置文件导入，并且不支持代码中设置配置项的默认值（如果不在配置文件中显式配置则会导致进程fatal退出）。如后续新增配置项，请优先使用gflags管理方式。
 ### gflags
 关于gflags的使用说明，官方文档和brpc的使用说明文档都可以作为参考，gflags在Curve项目的使用方式与brpc的方式没有区别。
@@ -63,7 +63,7 @@ void SetBrpcOpt(Configuration *conf) {
 
 该模块实现的比较简单轻量，功能也略少，建议新增的配置项优先采用gflags方式。
 
-## 异步&回调
+## 1.4. 异步&回调
 这里举两个例子，CurveBS和CurveFS各一个。
 ### CurveBS
 这里又分为客户端异步和同步两种情况，例如AIO和非AIO的读写接口，非AIO比较简单，这里仅以AIO模式举例。
@@ -153,7 +153,9 @@ int Splitor::SingleChunkIO2ChunkRequests(
     RequestContext* newreqNode = RequestContext::NewInitedRequestContext();
     ......
     newreqNode->done_->SetIOTracker(iotracker);  // 设置RequestClosure的特殊参数，调用回调的时候会用到
-拆分出来的IO请求，被封装成RequestContext对象之后，入队到请求队列，异步线程从队列里取出后再封装一次（如AioRead会被CopysetClient::ReadChunk封装成RPC task），之后执行task将请求发送到server端处理（RequestSender::ReadChunk，发送给chunkserver），这里client-server通信是通过brpc的service实现的，请求返回后客户端会使用brpc的ClosureGuard机制，调用done的Run()函数来执行具体回调处理流程，因此RequestClosure::Run()会被调用。
+```
+拆分出来的IO请求，被封装成RequestContext对象之后，入队到请求队列，异步线程从队列里取出后再封装一次（如AioRead会被CopysetClient::ReadChunk封装成RPC task），之后执行task将请求发送到server端处理（RequestSender::ReadChunk，发送给chunkserver），这里client-server通信是通过brpc的service实现的，请求返回后客户端会使用brpc的[ClosureGuard](https://github.com/apache/incubator-brpc/blob/master/docs/cn/server.md)机制，调用done的Run()函数来执行具体回调处理流程，因此RequestClosure::Run()会被调用。
+```
 // src\client\request_closure.cpp
 void RequestClosure::Run() {
     ......
@@ -306,7 +308,7 @@ void MetaServerClientImpl::UpdateInodeAsync(
     excutor->DoAsyncRPCTask(taskDone);   // 异步执行task
 }
 ```
-上述第一、二、三层回调是从注册顺序来排序的，实际回调执行顺序正好与之相反，回调都是调用的类的Run()函数，这里也不再细述。brpc的同步和异步访问的区别可以参考这篇文档：client访问模式
+上述第一、二、三层回调是从注册顺序来排序的，实际回调执行顺序正好与之相反，回调都是调用的类的Run()函数，这里也不再细述。brpc的同步和异步访问的区别可以参考这篇文档：[client访问模式](https://github.com/apache/incubator-brpc/blob/master/docs/cn/client.md#%E5%BC%82%E6%AD%A5%E8%AE%BF%E9%97%AE)
 
 #### 服务端
 以UpdateInode操作为例说明：
@@ -421,7 +423,7 @@ class MetaServiceClosure : public google::protobuf::Closure {
 }
 ```
 
-## Caches
+## 1.5. Caches
 ### 元数据内存缓存
 #### CurveBS：
 **1）client端元数据缓存**
@@ -936,7 +938,7 @@ CurveFS client端（当前支持S3Client，CurveBS Volume Client后续会支持�
 
 可以简单描述为首先尝试从内存缓存中读，如果读不到，则尝试从S3后端读取，并且在读取过程中会首先查询本地磁盘读缓存是否存在，如果存在则读取本地缓存数据后返回，否则从S3后端读取。`（FuseS3Client::FuseOpRead --> S3ClientAdaptorImpl::Read --> FileCacheManager::Read --> FileCacheManager::ReadFromS3 --> DiskCacheManagerImpl::Read --> DiskCacheManager::ReadDiskFile --> DiskCacheRead::ReadDiskFile）`
 
-## Throttle
+## 1.6. Throttle
 
 ### CurveFS S3 client限流
 **1、内存缓存使用超出警戒线处理**
@@ -1260,7 +1262,7 @@ void LeaseExecutor::CheckNeedUpdateFileInfo(const FInfo& fileInfo) {
 
 从上一小节可以看出，CurveBS卷的QoS限流算法与1.6.1节中描述的CurveFS client端QoS限流方案完全一致，这里不再细述。
 
-## Filepool（chunk预分配）
+## 1.7. Filepool（chunk预分配）
 ### chunkfilepool
 参考资料：
 * https://github.com/opencurve/curve/blob/master/docs/cn/chunkserver_design.md#224-chunkfilepool
@@ -1272,7 +1274,7 @@ void LeaseExecutor::CheckNeedUpdateFileInfo(const FInfo& fileInfo) {
 
 与chunkfilepool逻辑类似，只是用途的区别，walfile是指raft的log文件。walfilepool可以和chunkfilepool共用，部署阶段可以配置这个选项walfilepool.use_chunk_file_pool，copyset.raft_log_uri=curve://./0/copysets这个配置项表示是否开启walfilepool，curve表示开启，local表示不开启。
 
-## Locks
+## 1.8. Locks
 Curve锁类型定义在src\common\concurrent\concurrent.h中，主要包括：
 
 C++标准锁类型或同步原语的封装：
@@ -1320,7 +1322,7 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 }
 ```
 
-## 内存管理
+## 1.9. 内存管理
 默认的glibc malloc、free等内存分配、回收接口实现方案，在空间分配性能、空间回收效率（回收率和回收及时性）、空间碎片化程度以及多线程场景下的表现等方面都有一定的不足，因此业界开发了jemalloc、tcmalloc等的内存管理库，经过我们根据chunkserver的内存使用模型下的对比测试，我们默认使用jemalloc库（5.2.1版本优于4.5.0，但会占用更多的CPU资源），其次推荐tcmalloc。
 关于jemalloc的使用方法，我们会在部署过程中创建docker容器时设置LD_PRELOAD环境变量，预加载jemalloc库：
 * https://github.com/opencurve/curveadm/blob/master/internal/task/task/common/create_container.go#L203
@@ -1331,7 +1333,7 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 关于tcmalloc的介绍：
 * https://zhuanlan.zhihu.com/p/29216091
 
-## 对外接口
+## 1.10. 对外接口
 ### CurveBS
 对外提供了数据面SDK（C语言）和管控面SDK（Python语言），均为动态库方式，其中数据面SDK主要是给Qemu虚拟机进程使用，管控面SDK主要是给OpenStack或其他管控服务使用。
 
@@ -1353,7 +1355,7 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 ### CurveFS
 暂未提供相关SDK，后续会发布。
 
-## 代码目录结构
+## 1.11. 代码目录结构
 由于Curve项目之前只有CurveBS，因此一些目录结构也都是只考虑了BS项目，当前我们新增了CurveFS，所以目录结构目前有点乱，后续我们会进行相应的整理优化。
 ```
 .
@@ -1413,7 +1415,7 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 └── util                        // CurveBS 编译安装打包等脚本
 ```
 
-## 其他关键设计点？  --- 待定
+## 1.12. 其他关键设计点？  --- 待定
 
 
 
