@@ -1440,8 +1440,88 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 ### from qemu
 ## 2.5. 创建卷快照流程  --- 胡遥
 ## 2.6. 数据节点扩容流程
-目前CurveBS还不支持存储池内扩容，如果要扩容集群，可以新增存储池（逻辑池），与Ceph不同的是，CurveBS卷可以跨存储池分配空间，因此原有的存储池容量也可以通过扩容存储池来实现扩容。
-扩容新的存储池之后，资源上报流程？MDS处理流程？卷申请空间流程？
+## 2.6. 数据节点扩容流程
+目前CurveBS还不支持存储池内扩容，如果要扩容集群，可以新增存储池（逻辑池），与Ceph不同的是，CurveBS卷可以跨存储池分配空间，因此原有的存储池容量也可以通过扩容存储池来实现扩容。 
+
+
+手动扩容存储池的操作步骤通常为（相关操作已集成到CurveAdm工具中可以自动化完成，这里是为了展示更具体的操作步骤）：
+```
+首先备份etcd数据：
+   ETCDCTL_API=3 sudo etcdctl --endpoints {ip}:{port} snapshot save /etcd/snapshot_`date +%Y-%m-%d-%H:%M:%S`.db
+   其中，ip和port分别是主etcd的ip和端口。
+
+以下操作均在第一个mds上执行
+1、创建物理池
+   curve-tool -op=create_physicalpool
+2、curve_ops_tool status确认物理池数量为2
+3、进入/data/curve-deploy/curve/curve-ansible目录，拉起chunkserver
+   ansible-playbook start_curve.yml -i server.ini --tags chunkserver
+4、curve_ops_tool status查看chunkserver数量符合预期。此时会报许多Some copysets not found on chunkserver, may be tranfered，这是因为还没创建copyset，忽略。
+5、创建逻辑池
+    curve-tool -op=create_logicalpool
+6、curve_ops_tool确认集群健康。
+7、用工具触发快速leader均衡：curve_ops_tool rapid-leader-schedule -logical-pool-id={ID}，其中ID是新创建的逻辑池的id，可以使用curve_ops_tool logical-pool-list查看逻辑池id
+8、 curl {主mdsip}:{mds端口}/vars | grep leadernum_range查看新创建的池子的leadernum_range。如果大于3，就等待一会，如果变化比较慢就再触发一次快速leader均衡
+```
+
+
+### 相关资源创建流程
+
+create_physicalpool会执行如下3个资源的创建操作：
+- 创建物理池
+- 创建zone
+- 创建server
+
+create_logicalpool会创建逻辑池。
+
+相关流程基本没有区别，都是通过命令行工具根据入参执行对应的check之后，发生rpc请求给MDS，将相关信息保存到etcd中返回。
+
+- RPC proto：proto/topology.proto
+- MDS服务端实现：src/mds/topology/topology_service.cpp
+- 相关实现函数：CreateXX，如CreateZone等
+
+### 资源上报流程
+物理资源创建完毕之后，需要启动chunkserver服务，启动后会注册chunkserver到MDS，但此时并不会上报磁盘空间等资源信息，而是会随chunkserver心跳信息上报到MDS，之后就可以创建逻辑池了，否则会创建失败（找不到合适的copyset），因此在部署过程中如果刚启动chunkserver就立即创建逻辑存储池就会偶尔失败。
+
+启动chunkserver的大致流程介绍可以参考：[chunkserver初始化](https://github.com/opencurve/curve/blob/master/docs/cn/chunkserver_design.md#221-chunkserver%E5%88%9D%E5%A7%8B%E5%8C%96)
+
+chunkserver心跳上报流程可以参考：[HeartBeat上报流程](https://github.com/opencurve/curve/blob/master/docs/cn/chunkserver_design.md#222-heartbeat)
+
+心跳上报涉及到的模块和函数主要包括：
+- proto：`proto/heartbeat.proto`
+- chunkserver：`src/chunkserver/heartbeat.cpp:Heartbeat::HeartbeatWorker() --> Heartbeat::BuildRequest() --> Heartbeat::SendHeartbeat()`
+- MDS：`src/mds/heartbeat/heartbeat_service.cpp:HeartbeatServiceImpl::ChunkServerHeartbeat() --> src/mds/heartbeat/heartbeat_manager.cpp:HeartbeatManager::UpdateChunkServerDiskStatus()`
+
+逻辑池的分配量情况和总空间情况，都是心跳上报流程各个chunkserver的容量情况累加出来的，相关流程比较简单清晰，这里不再详述。
+
+### 扩容后卷空间分配流程
+
+MDS用到的一些与空间分配相关的配置项（用在`src/mds/topology/topology_chunk_allocator.cpp`）：
+```
+/// 物理池使用百分比，即使用量超过这个值即不再往这个池分配
+mds.topology.PoolUsagePercentLimit=85
+
+/// 多pool选pool策略 0:Random, 1:Weight
+mds.topology.choosePoolPolicy=0
+
+/// enable LogicalPool ALLOW/DENY status
+mds.topology.enableLogicalPoolStatus=false
+```
+
+
+分配流程涉及到的主要模块和函数为：
+- proto：`proto/nameserver2.proto:CurveFSService::GetOrAllocateSegment()`
+- client：`src/client/splitor.cpp:Splitor::GetOrAllocateSegment() --> src/client/mds_client.cpp:MDSClient::GetOrAllocateSegment() --> src/client/mds_client_base.cpp:MDSClientBase::GetOrAllocateSegment()`
+- MDS：`src/mds/nameserver2/namespace_service.cpp:NameSpaceService::GetOrAllocateSegment() --> src/mds/nameserver2/curvefs.cpp:CurveFS::GetOrAllocateSegment() --> src/mds/nameserver2/chunk_allocator.cpp:ChunkSegmentAllocatorImpl::AllocateChunkSegment() --> src/mds/topology/topology_chunk_allocator.cpp:TopologyChunkAllocatorImpl::AllocateChunkRoundRobinInSingleLogicalPool() --> TopologyChunkAllocatorImpl::ChooseSingleLogicalPool() --> AllocateChunkPolicy::ChooseSingleLogicalPoolRandom()`
+- snapshot：`src/snapshotcloneserver/clone/clone_task.h:CloneTask --> src/snapshotcloneserver/clone/clone_core.cpp:CloneCoreImpl::HandleCloneOrRecoverTask() --> CloneCoreImpl::BuildFileInfoFromFile() --> src/client/libcurve_snapshot.cpp:SnapshotClient::GetOrAllocateSegmentInfo() --> src/client/mds_client.cpp:MDSClient::GetOrAllocateSegment() --> src/client/mds_client_base.cpp:MDSClientBase::GetOrAllocateSegment()`
+
+
+核心逻辑位于MDS模块，如果有多个逻辑pool（目前仅支持一个物理池上创建一个逻辑池）目前默认采用随机分配策略，也就是pool上空间足够的前提下随机分配segment到其中一个pool上。上述逻辑也比较简单清晰，这里不再详述。
+
+### TODO
+从上述空间分配流程可以看出，CurveBS目前一个集群支持创建多个物理池，并且每个物理池上只能创建一个逻辑池，也即物理池和逻辑池一一对应。另外也可以看出segment的分配是在所有逻辑池（一一对应到物理池）上随机挑选进行空间分配的，所以也就意味着一个卷可以使用所有逻辑池上的空间。如果一个集群里想要配置多种存储介质（如SSD、HDD等），目前是无法控制卷分配到哪种介质上的（如果强制使用多种存储介质会导致卷的性能不均衡，部分segment/chunkfile在SSD上，部分在HDD上），因此后续我们需要支持根据存储介质划分存储池及空间分配。
+
+
 
 ## 2.7. 数据恢复流程   ---  胡遥
 
