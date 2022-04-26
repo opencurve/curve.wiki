@@ -1439,7 +1439,7 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 ### from nbd
 ### from qemu
 ## 2.5. 创建卷快照流程  --- 胡遥
-## 2.6. 数据节点扩容流程
+
 ## 2.6. 数据节点扩容流程
 目前CurveBS还不支持存储池内扩容，如果要扩容集群，可以新增存储池（逻辑池），与Ceph不同的是，CurveBS卷可以跨存储池分配空间，因此原有的存储池容量也可以通过扩容存储池来实现扩容。 
 
