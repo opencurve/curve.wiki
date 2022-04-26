@@ -5,7 +5,7 @@
 ### protobuf
 ### bthread & excution queue
 ### bvar&metric
-### client端主IO路径[ClosureGuard](https://github.com/apache/incubator-brpc/blob/master/docs/cn/server.md)
+### client端主IO路径
 ### server端主IO路径
 
 ## 1.2. braft（李小翠）TODO
