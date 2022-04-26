@@ -1529,6 +1529,8 @@ mds.topology.enableLogicalPoolStatus=false
 ## 2.8. 心跳上报流程
 CurveBS中目前只有chunkserver会上报心跳给MDS，因此这里只分析chunkserver的心跳上报流程。
 
+心跳上报相关流程可以参考2.6节。
+
 
 ## 2.9. MDS选主流程
 
