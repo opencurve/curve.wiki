@@ -1434,6 +1434,7 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 NEBD相关代码主要在：
 * nebd/src/part1和nebd/src/part2：分别对应客户端和服务端实现
 * thirdparties/brpc/brpc.patch：brpc的Unix domain socket传输协议补丁
+
 相关代码比较独立且简单，因此不再详细描述。
 
 关于NEBD服务设计可以参考：[NEBD服务设计](https://github.com/opencurve/curve/blob/master/docs/cn/nebd.md)
@@ -1553,6 +1554,7 @@ CurveBS、CurveFS的MDS服务以及snapshotcloneserver服务的高可用都是�
 - Campagin用于leader竞选
 - Observe用于监测集群中leader的变化
 
+相关补丁位于thirdparties/etcdclient目录下。
 
 详细设计方案可参考：[Curve元数据节点高可用.pdf](https://github.com/opencurve/curve-meetup-slides/blob/main/CurveFS/Curve%E5%85%83%E6%95%B0%E6%8D%AE%E8%8A%82%E7%82%B9%E9%AB%98%E5%8F%AF%E7%94%A8.pdf)
 
