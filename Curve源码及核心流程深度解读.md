@@ -1554,7 +1554,7 @@ CurveBS、CurveFS的MDS服务以及snapshotcloneserver服务的高可用都是�
 - Campagin用于leader竞选
 - Observe用于监测集群中leader的变化
 
-相关补丁位于thirdparties/etcdclient目录下。
+相关补丁是为了解决session异常情况下会出现双主的问题（实际测试中发现的bug），位于thirdparties/etcdclient目录下。
 
 详细设计方案可参考：[Curve元数据节点高可用.pdf](https://github.com/opencurve/curve-meetup-slides/blob/main/CurveFS/Curve%E5%85%83%E6%95%B0%E6%8D%AE%E8%8A%82%E7%82%B9%E9%AB%98%E5%8F%AF%E7%94%A8.pdf)
 
