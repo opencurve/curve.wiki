@@ -1426,7 +1426,13 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 
 
 # 2. CurveBS代码走读示例
-## 2.1. NEBD
+
+## 2.1. NEBD服务
+
+有bug修复或功能更新时，client sdk可能会频繁更新，更新过程中如果上层应用如QEMU或curve-nbd等需要重启才能重新加载动态库，显然这对业务的影响比较大，因此我们设计了NEBD服务，作为IO请求中转服务，插入到QEMU和后端Curve server之间，对接QEMU的适配层没有业务逻辑，只有接口适配和请求转发，因此相对非常稳定极少需要更新，client sdk调用及相关处理逻辑都集中在nebd-server中，重启nebd-server过程中QEMU的IO处于悬挂状态，重启完毕后继续重试处理，QEMU的part1和nebd-server的part2直接使用Unix domain socket进行通信，以减少tcp协议栈相关时延。
+
+关于NEBD服务设计可以参考：[NEBD服务设计](https://github.com/opencurve/curve/blob/master/docs/cn/nebd.md)
+
 ## 2.2. 创建卷 --- 程义
 ### 创建空卷 
 ### 创建clone卷
