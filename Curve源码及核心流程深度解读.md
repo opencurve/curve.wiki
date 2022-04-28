@@ -1540,6 +1540,16 @@ CurveBS中目前只有chunkserver会上报心跳给MDS，因此这里只分析ch
 
 ## 2.9. MDS选主流程
 
+CurveBs、CurveFS的MDS服务以及snapshotcloneserver服务的高可用都是通过主备模式实现的，当主节点异常退出时，备节点可以立即发现并接管承担主节点的功能，多个节点之间协调选主的过程通常比较流行的是用zookeeper，也有使用etcd实现选主功能的，CurveBS在实现MDS的高可用之前，已经依赖了etcd来存储集群topo等信息，因此继续使用etcd来实现选主功能。
+
+使用etcd实现元数据节点的leader主要依赖于它的两个核心机制: TTL和CAS。TTL(time to live)指的是给一个key设置一个有效期，到期后key会被自动删掉。这在很多分布式锁的实现上都会用到，可以保证锁的实时性和有效性。CAS(Atomic Compare-and-Swap)指的是在对key进行赋值的时候，客户端需要提供一些条件，当这些条件满足后才能赋值成功。
+
+我们主要是用其中两个方法：
+- Campagin用于leader竞选
+- Observe用于监测集群中leader的变化
+
+
+详细设计方案可参考：[Curve元数据节点高可用.pdf](https://github.com/opencurve/curve-meetup-slides/blob/main/CurveFS/Curve%E5%85%83%E6%95%B0%E6%8D%AE%E8%8A%82%E7%82%B9%E9%AB%98%E5%8F%AF%E7%94%A8.pdf)
 
 # 3. CurveFS代码走读示例
 
