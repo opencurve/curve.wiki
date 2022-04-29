@@ -1576,7 +1576,7 @@ CurveBS、CurveFS的MDS服务以及snapshotcloneserver服务的高可用都是�
 
 
 ## 3.8. 元数据恢复流程
-metaserver数据的故障恢复流程
+请参考2.7节，CurveBS的数据恢复流程，CurveFS metaserver数据的故障恢复流程与CurveBS的chunkserver数据恢复流程完全一致。
 
 ## 3.9. MDS选主流程
-
+请参考2.9节，CurveBS MDS选主流程，相关实现逻辑完全一致。
