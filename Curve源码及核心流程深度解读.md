@@ -1562,7 +1562,58 @@ CurveBS、CurveFS的MDS服务以及snapshotcloneserver服务的高可用都是�
 
 # 3. CurveFS代码走读示例
 
-## 3.1. FUSE --- 陈威
+## 3.1. FUSE
+
+FUSE(Filesystem in Userspace)是用户空间程序将文件系统导出到 Linux 内核的接口。 FUSE项目由两个组件组成：fuse内核模块（在内核代码库中维护）和 libfuse用户空间库（[Github](https://github.com/libfuse/libfuse)）。 libfuse 提供了与 FUSE 内核模块通信的参考实现。
+
+FUSE 文件系统通常实现为与 libfuse 链接的独立应用程序。 libfuse 提供了挂载文件系统、卸载文件系统、从内核读取请求以及发回响应的函数。 libfuse 提供两种 API：“high-level”同步 API 和“low-level”异步 API。在这两种情况下，来自内核的传入请求都使用回调传递给主程序。使用high-level API 时，回调可以使用文件名和路径而不是 inode，并且在回调函数返回时完成请求的处理。使用low-level API 时，回调必须与 inode 一起使用，并且必须使用一组单独的 API 函数显式发送响应。相比high-level API，low-level API有更高的自由度，使用起来也更困难，目前CurveFS使用的low-level API。
+
+libfuse有2个主流版本，分别为v2和v3，二者区别不大，只是部分函数名称有调整或新增，CurveFS使用的是libfuse3。
+
+FUSE默认的最大请求长度是32个pages，也即32×4K=128K。定义在`fs/fuse/fuse_i.h`：https://docs.huihoo.com/doxygen/linux/kernel/3.7/fuse__i_8h.html#a291aa3ad297976be4e00793a43e88af8  ，如需修改需要编译fuse内核模块：https://chubaofs.readthedocs.io/zh_CN/latest/user-guide/fuse.html
+
+curve-fuse进程的main函数实现是在`curvefs/src/client/main.c`中，可以看到实现了如下接口：
+```
+static const struct fuse_lowlevel_ops curve_ll_oper = {
+    .init       = FuseOpInit,
+    .destroy    = FuseOpDestroy,
+    .lookup     = FuseOpLookup,
+    .rename     = FuseOpRename,
+    .write      = FuseOpWrite,
+    .read       = FuseOpRead,
+    .open       = FuseOpOpen,
+    .create     = FuseOpCreate,
+    .mknod      = FuseOpMkNod,
+    .mkdir      = FuseOpMkDir,
+    .unlink     = FuseOpUnlink,
+    .rmdir      = FuseOpRmDir,
+    .opendir    = FuseOpOpenDir,
+    .readdir    = FuseOpReadDir,
+    .getattr    = FuseOpGetAttr,
+    .setattr    = FuseOpSetAttr,
+    .getxattr   = FuseOpGetXattr,
+    .listxattr  = FuseOpListXattr,
+    .symlink    = FuseOpSymlink,
+    .link       = FuseOpLink,
+    .readlink   = FuseOpReadLink,
+    .release    = FuseOpRelease,
+    .fsync      = FuseOpFsync,
+    .releasedir = FuseOpReleaseDir,
+    .flush      = FuseOpFlush,
+    .bmap       = FuseOpBmap,
+    .statfs     = FuseOpStatFs,
+};
+```
+
+上述函数的具体实现是在`curvefs/src/client/curve_fuse_op.cpp`，这部分源码在相关IO流程分析小节中有详细介绍，这里不细述。
+
+main函数的主要内容包括命令行参数解析、日志模块初始化、fuse参数准备、curvefs客户端初始化、fuse session构造、信号处理函数注册、fuse文件系统挂载，以及进程daemonize化，均属于low-level API的常规使用流程，与libfuse的示例代码区别不大（https://github.com/libfuse/libfuse/blob/master/example/hello_ll.c ）。
+
+关于FUSE的介绍文章网上有很多资料可以参考：
+- 官方简介：https://www.kernel.org/doc/html/latest/filesystems/fuse.html
+- 个人解读（包含流程分析及示例代码）：https://www.cnblogs.com/xuyaowen/p/fuse.html
+
+
 ## 3.2. 创建文件系统 --- 程义
 ## 3.3. 删除文件系统 --- 程义
 ## 3.4. 创建inode --- 程义 
