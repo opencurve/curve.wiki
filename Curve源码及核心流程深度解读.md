@@ -1437,6 +1437,8 @@ NEBD相关代码主要在：
 
 相关代码比较独立且简单，因此不再详细描述。
 
+NEBD服务会引入一定的性能开销（IO时延会升高，CPU利用率会增加），因此在对性能要求苛刻的业务场景下（如数据库场景等），建议使用直接对接chunkserver的libcbd SDK，不引入NEBD服务。
+
 关于NEBD服务设计可以参考：[NEBD服务设计](https://github.com/opencurve/curve/blob/master/docs/cn/nebd.md)
 
 ## 2.2. 创建卷 --- 程义
