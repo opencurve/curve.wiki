@@ -131,7 +131,14 @@ braft主要有三个队列：
 - 第二个队列是log manager中的disk_queue，用于持久化log entry
 - 第三个队列是有限状态机的队列，在braft内部状态发生变化时会构造任务丢进这个队列，然后再去调用用户的函数。
 
+在了解线程模型之后，我们将学习braft对raft算法几个重要流程的实现。
+
 ### 1.2.2 日志复制
+1. 提交任务
+2. 发送空entries
+3. 发送用户数据entry
+4. follower收到entry
+5. leader收到follower响应
 
 ### applyindex
 ### snapshot
