@@ -4,8 +4,6 @@
 ## 1.1. brpc （许超杰） TODO
 ### protobuf
 
-### protobuf
-
 **Protocol Buffers**（简称：ProtoBuf）是一种开源跨平台的[序列化](https://zh.m.wikipedia.org/wiki/%E5%BA%8F%E5%88%97%E5%8C%96 "序列化")数据结构的协议。其对于存储资料或在网络上进行通信的程序是很有用的。这个方法包含一个[接口描述语言](https://zh.m.wikipedia.org/wiki/%E6%8E%A5%E5%8F%A3%E6%8F%8F%E8%BF%B0%E8%AF%AD%E8%A8%80 "接口描述语言")，描述一些数据结构，并提供程序工具根据这些描述产生代码，这些代码将用来生成或解析代表这些数据结构的字节流。其官网见:  https://developers.google.com/protocol-buffers
 
 [Google](https://zh.m.wikipedia.org/wiki/Google "Google")最初开发了Protocol Buffers用于内部使用。Protocol Buffers的设计目标是简单和性能。特别地，它被设计地与XML相比更小且更快。
@@ -19,20 +17,22 @@ protobuf提供了如下类，用以实现rpc，目前brpc也采用这套框架�
 
 ##### RPCChannel 
 RPCChannel 抽象一种称为"通道"的概念，rpc请求的发送和接收在“通道”中进行，注意其跟socket连接的区别。rpc channel与socket连接是多对多的关系：
-	- 一个socket上可以有多个rpc channel，也就是说多个rpc channel可以公用同一个socket连接，例如：同一个client发往同一个server 的EndPoint（IP+端口）的多个方法的rpc调用，可以共用同一个socket连接；
-	- 一个rpc channel也可以使用多个socket连接，这种方式称为“socket pool”，即连接池，brpc提供了连接池的连接方式，允许在一个channel上发送请求时，使用连接池中的任意一条连接；
+- 一个socket上可以有多个rpc channel，也就是说多个rpc channel可以公用同一个socket连接，例如：同一个client发往同一个server 的EndPoint（IP+端口）的多个方法的rpc调用，可以共用同一个socket连接；
+- 一个rpc channel也可以使用多个socket连接，这种方式称为“socket pool”，即连接池，brpc提供了连接池的连接方式，允许在一个channel上发送请求时，使用连接池中的任意一条连接；
 
-RPCChannel提供CallMethod方法的纯虚函数，用于RPC代码中重写以实现其方法
-    virtual void RpcChannel::CallMethod(
+RPCChannel提供CallMethod方法的纯虚函数，用于RPC代码中重写以实现其方法    
+```
+virtual void RpcChannel::CallMethod(
             const MethodDescriptor * method,
             RpcController * controller,
             const Message * request,
             Message * response,
             Closure * done) = 0
+```
 
 ##### RPCController
 RPCController 是对一次PRC调用的抽象，RPCController用于管理一次rpc调用的成功与失败，失败情况下可以从RPCController中获取到错误，其提供接口如下一组接口，供RPC代码中具体实现其方法：
-
+```
     Client Side method：
     virtual void RpcController::Reset() = 0    // 重置RpcController，可用于多次rpc请求复用同一个RPCController
     virtual bool RpcController::Failed() const = 0  // 判断一次rpc请求是否失败
@@ -43,11 +43,13 @@ RPCController 是对一次PRC调用的抽象，RPCController用于管理一次rp
     virtual void RpcController::SetFailed(const string & reason) = 0  // 设置当前rpc请求为失败
     virtual bool RpcController::IsCanceled() const = 0  // 判断当前rpc请求是否取消
     virtual void RpcController::NotifyOnCancel(Closure * callback) = 0 // 通知rpc取消，并调用回调
+```
 
 ##### EchoService    【生成】
 - 继承自::google::protobuf::Service, 并提供 Echo 同名方法：
 EchoService是rpc service端的实现，这里以Echo方法为例，其定义了Echo 同名方法，需要在rpc的使用者去定义service方法，这里提供了一个默认实现，即当rpc使用者没有定位该方法时，设置本次rpc调用失败;该方法通常是由protoc程序自动生成，rpc的使用者，只需继承并重新该方法的实现即可。
 
+```
     void EchoService::Echo(::google::protobuf::RpcController* controller,                                                                                                                                  
         ┊  ┊  ┊  ┊  ┊  ┊const ::echo::EchoRequest*,
         ┊  ┊  ┊  ┊  ┊  ┊::echo::EchoResponse*, 
@@ -56,10 +58,13 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
         controller->SetFailed("Method Echo() not implemented.");
         done->Run();
     }
+```
+
 
 - 提供CallMethod方法
 该方法也是由protoc程序自动生成，rpc的实现者和使用者不需要对齐进行更改；该方法的实现是将service端的CallMethod调用通过service_descriptor_ 转换为调用service具体的Echo方法；这个方法通常被RPC的实现者调用，例如当从channel上读取到message信息后，解析并通过该方法调用需要调用的rpc service函数。
 
+```
     void EchoService::CallMethod(const ::google::protobuf::MethodDescriptor* method,
         ┊  ┊  ┊  ┊  ┊  ┊  ┊::google::protobuf::RpcController* controller,
         ┊  ┊  ┊  ┊  ┊  ┊  ┊const ::google::protobuf::Message* request,
@@ -85,17 +90,20 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
         ┊ break;
       }
     }
+```
 
 ##### EchoService::stub， 即EchoService_stub  【生成】
 以下两个方法是protocol buffer为rpc client端实现提供的方法，其提供一个stub函数，rpc的使用者通过创建一个stub，并调用stub.Echo同名方法，开始调用一次rpc。
 
 - 提供构造函数  
-
+```
 	EchoService_Stub(::google::protobuf::RpcChannel* channel)  将rpcChannel传递给内部channel_;
+```
 
 - 提供 Echo 同名方法：
 该方法实际上就是调用了channel的CallMethod方法
 
+```
     void EchoService_Stub::Echo(::google::protobuf::RpcController* controller,
          ┊  ┊  ┊  ┊  ┊  ┊  ┊ const ::echo::EchoRequest* request,
          ┊  ┊  ┊  ┊  ┊  ┊  ┊ ::echo::EchoResponse* response, 
@@ -104,6 +112,7 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
         channel_->CallMethod(descriptor()->method(0),
          ┊  ┊  ┊  ┊  ┊  controller, request, response, done);
     } 
+```
 
 ### bthread & excution queue
 ### bvar&metric
