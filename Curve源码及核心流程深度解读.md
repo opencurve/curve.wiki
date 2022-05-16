@@ -123,6 +123,10 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
 ### IO流程
 如果不了解raft，建议先阅读[raft论文](https://raft.github.io/raft.pdf)。这里主要简单介绍braft的工程实践。braft的基本I/O模型如下：
 ![image](https://user-images.githubusercontent.com/15689619/168586147-52871f0a-87f1-4f00-965b-569bfc43ee25.png)
+braft主要有三个队列：
+- 第一个队列是Braft node中的apply_queue，用来将任务转发给log manager，并放入投票箱。
+- 第二个队列是log manager中的disk_queue，用于持久化log entry
+- 第三个队列是有限状态机的队列，在braft内部状态发生变化时会构造任务丢进这个队列，然后再去调用用户的函数。
 
 ### statemachine
 ### applyindex
