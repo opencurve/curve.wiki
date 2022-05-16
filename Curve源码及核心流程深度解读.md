@@ -10,7 +10,9 @@
 
 ## 1.2. braft（李小翠）TODO
 ### IO流程
-如果不了解raft，建议先阅读[raft论文](https://raft.github.io/raft.pdf)。
+如果不了解raft，建议先阅读[raft论文](https://raft.github.io/raft.pdf)。这里主要简单介绍braft的工程实践。braft的基本I/O模型如下：
+![image](https://user-images.githubusercontent.com/15689619/168582262-ce103069-39d5-40e2-a71f-bc5acec97918.png)
+
 
 ### statemachine
 ### applyindex
