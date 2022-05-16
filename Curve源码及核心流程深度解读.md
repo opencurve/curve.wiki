@@ -1614,7 +1614,63 @@ main函数的主要内容包括命令行参数解析、日志模块初始化、f
 - 个人解读（包含流程分析及示例代码）：https://www.cnblogs.com/xuyaowen/p/fuse.html
 
 
-## 3.2. 创建文件系统 --- 程义
+## 3.2. 创建文件系统
+
+创建文件系统主要涉及到MDS和MetaServer两个组件或服务，分别可以参考二者的设计文档：
+- MDS：https://github.com/opencurve/curve/blob/master/docs/cn/curvefs_architecture.md#%E5%85%83%E6%95%B0%E6%8D%AE%E9%9B%86%E7%BE%A4
+- MetaServer：https://github.com/opencurve/curve/blob/master/docs/cn/curvefs-metaserver-overview.md
+
+需要使用命令行工具创建文件系统，相关的配置项：
+```
+#
+# topology config
+#
+# max partition number in copyset 2^8
+mds.topology.MaxPartitionNumberInCopyset=256
+# id number in each partition 2^24 [0, 2^24-1]
+mds.topology.IdNumberInPartition=16777216
+# initial copyset number in cluster
+mds.topology.InitialCopysetNumber=10
+# min avaiable copyset num in cluster
+mds.topology.MinAvailableCopysetNum=10
+# default create partition number 3
+mds.topology.CreatePartitionNumber=3
+# max copyset num in metaserver
+mds.topology.MaxCopysetNumInMetaserver=100
+```
+
+
+```
+
+// tools相关流程（命令行工具重构中，此流程仅供参考）
+curvefs/src/tools/curvefs_tool_main.cpp:main()
+    curvefs/src/tools/create/curvefs_create_fs.cpp:CreateFsTool::Init()
+    curvefs/src/tools/curvefs_tool.cpp:Run()
+        curvefs/src/tools/curvefs_tool.h:RunCommand()
+            curvefs/src/tools/curvefs_tool.h:SendRequestToServices()
+                curvefs/src/tools/create/curvefs_create_fs.cpp:CreateFsTool::AfterSendRequestToHost()
+            
+// MDS相关流程
+curvefs/src/mds/mds_service.cpp:MdsServiceImpl::CreateFs()
+    curvefs/src/mds/fs_manager.cpp:FsManager::CreateFs()
+        curvefs/src/mds/fs_storage.cpp:PersisKVStorage::Insert() --> PersisKVStorage::PersitToStorage() --> src/kvstorageclient/etcd_client.cpp:EtcdClientImp::Put()  // etcd存储后端
+            curvefs/src/mds/topology/topology_manager.cpp:TopologyManager::CreatePartitionsAndGetMinPartition()     // 默认创建数量为mds.topology.CreatePartitionNumber=3默认预先创建3个partition并优先使用最小id的partition
+                curvefs/src/mds/topology/topology_manager.cpp:TopologyManager::CreatePartitions() // 随机选择copyset，发送RPC请求给metaserver创建partition，需要发送3次创建partition的RPC请求
+                    curvefs/src/mds/topology/topology_manager.cpp:TopologyManager::CreateEnoughCopyset()  // 检查是否有足够的copyset可以用来创建partition，少于mds.topology.MinAvailableCopysetNum=10则创建copyset，保持可用copyset数量在10个
+        curvefs/src/mds/metaserverclient/metaserver_client.cpp:MetaserverClient::CreateRootInode()  // 发送RPC给metaserver创建fs的根Inode，inodeid默认为1，curvefs/src/common/define.h:const uint64_t ROOTINODEID = 1; 这部分流程与创建inode基本一致，也可以参考创建fs流程
+
+// MetaServer相关流程
+// 由于metaserver被RPC调用了多次，包括创建copyset、partition、root inode等请求，这里仅分析创建partition请求，其他请求流程也类似
+// partition是个逻辑概念，实际数据是保存在raft的copyset（raftlog）+内存或rocksdb（数据）中。
+curvefs/src/metaserver/metaserver_service.cpp:MetaServerServiceImpl::CreatePartition()   // 提交op到raft状态机流程，写入op数据到copyset，会执行OnApply()持久化数据
+    curvefs/src/metaserver/copyset/meta_operator.h:CreatePartitionOperator::OnApply()
+        curvefs/src/metaserver/copyset/meta_operator.cpp:OPERATOR_ON_APPLY(CreatePartition)   // OPERATOR_ON_APPLY是宏定义
+            curvefs/src/metaserver/metastore.cpp:MetaStoreImpl::CreatePartition()    // 这里只更新内存中partition信息，CopysetNode::on_snapshot_save会定期dump copyset的raft状态数据到metafile（也即本地磁盘上），即使配置了copyset的持久化存储为rocksdb也是一样
+
+```
+
+
+
 ## 3.3. 删除文件系统 --- 程义
 ## 3.4. 创建inode --- 程义 
 ## 3.5. 读IO流程
