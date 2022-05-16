@@ -10,6 +10,8 @@
 
 ## 1.2. braft（李小翠）TODO
 ### IO流程
+如果不了解raft，建议先阅读[raft论文](https://raft.github.io/raft.pdf)。
+
 ### statemachine
 ### applyindex
 ### snapshot
