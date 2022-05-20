@@ -2047,8 +2047,314 @@ TODO
 
 
 ## 3.6. 写IO流程
-### S3（王海）
-### curvebs volume
+### S3存储引擎
+写IO流程主要分为3个阶段，首先写入内存buffer，也即通常理解的pagecache，之后异步flush落盘，只是这里的落盘可能分为两种场景，一种是配置了本地磁盘写缓存，一种是没配置磁盘写缓存（可能是只配置了读缓存，也可能没有配置缓存盘）。落到本地磁盘缓存后，之后异步刷新到S3存储引擎，如果没有配置磁盘写缓存则直接flush到S3上。关于缓存的介绍可以参考1.6节。
+
+相关的配置项包括：
+```
+#### s3
+# the max size that fuse send
+s3.fuseMaxSize=131072    # fuse内核模块控制的最大IO大小，用于粗略计算IO队列中IO总大小，队列IO个数乘以最大IO大小
+s3.pagesize=65536        # 内存buffer的最小分配单元
+# start sleep when mem cache use ratio is greater than nearfullRatio,
+# sleep time increase follow with mem cache use raito, baseSleepUs is baseline.
+s3.nearfullRatio=70    # 内存buffer警戒水位百分比，超出这个水位，写入时要进行sleep等待，异步flush线程要立即下刷数据
+s3.baseSleepUs=500     # 更上面的水位搭配使用，每次等待的时间根据水位动态计算：exponent = pow(2, (exceedRatio) / 10); throttleBaseSleepUs_ * exceedRatio * exponent，exceedRatio为超出警戒水位的百分比数值
+
+# TODO(huyao): use more meaningfull name
+# background thread schedule time
+s3.intervalSec=3   # 后台flush线程的轮询等待时间，间隔这个时间检查有没有要flush的内存buffer数据
+# data cache flush wait time
+s3.flushIntervalSec=5  # 内存buffer中的数据要在内存中留存这个间隔才会下刷（除非用户主动flush），等待而不是立即下刷主要是为了做IO合并以及读加速
+s3.writeCacheMaxByte=838860800  # 内存写buffer容量上限
+s3.readCacheMaxByte=209715200   # 内存读buffer容量上限
+
+# TODO(hongsong): limit bytes、iops/bps
+#### disk cache options
+# 0:not enable disk cache 1:onlyread 2:read/write
+diskCache.diskCacheType=2
+# the file system writes files use flush or not
+diskCache.forceFlush=true   # 写本地磁盘缓存时是否执行fdatasync
+# the interval of check to trim disk cache
+diskCache.trimCheckIntervalSec=5  # 淘汰本地磁盘缓存的后台线程轮询间隔时间
+# the interval of check to trim load file to s3
+diskCache.asyncLoadPeriodMs=5     # 异步上传磁盘缓存到S3之后等待上传完毕的轮询间隔
+# start trim file when disk cache use ratio is Greater than fullRatio,
+# util less than safeRatio
+diskCache.fullRatio=90          # 本地磁盘缓存90%的水位开始淘汰缓存文件
+diskCache.safeRatio=70          # 本地磁盘缓存安全水位，淘汰到这个水位结束
+diskCache.threads=5             # 从本地磁盘缓存异步上传文件到S3的线程数
+# the max size disk cache can use
+diskCache.maxUsableSpaceBytes=107374182400  # 最大可用的本地磁盘缓存空间，多个fuse客户端共用同一个缓存盘的时候可以分开控制使用量
+# the max time system command can run
+diskCache.cmdTimeoutSec=300     # du命令获取磁盘使用量的超时时间：timeout 300 du -sb /cachedir
+# directory of disk cache
+diskCache.cacheDir=/mnt/curvefs_cache
+# the write throttle bps of disk cache, default no limit
+diskCache.avgFlushBytes=0       # 本地磁盘缓存的QoS平均写带宽限制
+# the write burst bps of disk cache, default no limit
+diskCache.burstFlushBytes=0     # 突发写带宽
+# the times that write burst bps can continue, default 180s
+diskCache.burstSecs=180         # 突发持续时间
+# the write throttle iops of disk cache, default no limit
+diskCache.avgFlushIops=0        # 本地磁盘缓存的QoS平均写iops限制
+# the read throttle bps of disk cache, default no limit
+diskCache.avgReadFileBytes=0    # 本地磁盘缓存的QoS平均读带宽限制
+# the read throttle iops of disk cache, default no limit
+diskCache.avgReadFileIops=0     # 本地磁盘缓存的QoS平均读iops限制
+```
+
+
+
+主要流程：
+```
+curvefs/src/client/curve_fuse_op.cpp:FuseOpWrite()
+    curvefs/src/client/fuse_s3_client.cpp:FuseS3Client::FuseOpWrite()   // 检查direct IO对齐情况，512字节对齐
+        curvefs/src/client/s3/client_s3_adaptor.cpp:S3ClientAdaptorImpl::Write()        // 写io主流程入口
+        curvefs/src/client/inode_cache_manager.cpp:InodeCacheManagerImpl::GetInode()    // 获取inode信息以备更新inode使用
+        curvefs/src/client/inode_cache_manager.cpp:InodeCacheManagerImpl::ShipToFlush() // 异步更新inode信息，mtime、ctime、length等
+        curvefs/src/client/fuse_client.cpp:FuseClient::UpdateParentInodeXattr()         // 可选步骤，异步更新目录统计信息，加速子目录信息查询
+
+curvefs/src/client/s3/client_s3_adaptor.cpp:S3ClientAdaptorImpl::Write()
+    curvefs/src/client/s3/client_s3_cache_manager.cpp:FsCacheManager::FindOrCreateFileCacheManager()    // 创建file cache管理实例，每个inode一个
+    curvefs/src/client/s3/client_s3_cache_manager.h:FsCacheManager::WaitFlush()                         // 如果写buffer使用量估算值超出s3.writeCacheMaxByte则等待flush下刷数据
+    bthread_usleep()                                                                                    // 内存buffer水位超出s3.nearfullRatio则暂时等待
+    curvefs/src/client/s3/client_s3_cache_manager.cpp:FileCacheManager::Write()                         // file cache写IO入口
+
+curvefs/src/client/s3/client_s3_cache_manager.cpp:FileCacheManager::Write()  //   chunksize是文件系统级别的配置，在创建fs的时候指定，默认为64M（s3.chunksize=67108864），chunk存储在内存buffer里
+    curvefs/src/client/s3/client_s3_cache_manager.cpp:FileCacheManager::WriteChunk()      // 根据文件写入的offset和length计算写入的chunk index，一般最多跨2个chunk（fuse写入最大length为128KB）
+        curvefs/src/client/s3/client_s3_cache_manager.cpp:ChunkCacheManager::FindWriteableDataCache()  // 查询是否已经有data cache也即chunk cache，有的话就要考虑数据合并，没有的话申请内存写入即可，这里以有的场景分析
+        curvefs/src/client/s3/client_s3_cache_manager.cpp:DataCache::Write()    // 这里主要是chunk上数据的合并过程比较复杂，需要根据写入数据的起始位置chunkPos和当前chunk上已写入数据的    起始位置chunkPos_，以及写入数据的len和已有数据的len_来确定合并操作，具体流程参考下面的内存buffer chunk数据合并逻辑
+
+```
+
+#### 内存buffer chunk数据合并逻辑
+
+file cache包含多个data cache（64M chunk，保存在内存buffer中），data cache也即chunk的关键数据结构：
+```
+std::map<uint64_t, PageDataMap> dataMap_;  // first is block index, block index -> page data map, blocksize默认为4M
+
+using PageDataMap = std::map<uint64_t, PageData *>;  // page index -> page data，page size默认为64K
+
+pageData->data = new char[pageSize];   // s3.pagesize=65536，64KB
+```
+64M chunk全写满的情况下，一个data cache实例也即一个64M内存chunk，dataMap_里包含16个PageDataMap也即16个4M block，每个PageDataMap也即block包含64个64K的page。map的索引都是相应类型数据的index。如果没写满，则最终page data（64K）的数量会少于 16×64 个，64K是最小空间单元，引入page概念也是为了尽量减少连续空间分配（大内存块分配失败率很高和内存利用率极低）。
+
+所以下面的数据合并场景也都是这几级数据结构的映射关系换算和数据copy流程（chunk -- block -- page）。
+
+CopyBufToDataCache的3个参数分别为chunk的起始位置，copy数据的len，要copy的数据（指针），函数的功能就是把长度为len的数据copy到chunk指定位置。只是因为引入了block和page的层级，所以需要计算block和page的index，并且以page为最小单位进行copy。
+
+```
+chunk
+    |-    block1
+    |           |-    page1
+    |           |-    page2
+    |           |-    ...
+    |           |-    pageN
+    |-    block2
+    |           |-    page1
+    |           |-    page2
+    |           |-    ...
+    |           |-    pageN       
+    |    
+    |     ...
+    |-    blockN
+```
+
+```
+// 场景1：
+/*
+    ------       DataCache   # chunk已有数据
+ ===...          WriteData   # 新写入的数据
+*/
+```
+- actualChunkPos_：
+- actualLen_：实际分配page的len总和，chunk可能有空洞没有分配page
+- chunkPos_：chunk上已有数据的起始位置
+- chunkPos：新写入该chunk数据的起始位置
+- len_：chunk已有数据的len
+- len：新写入该chunk数据的len
+
+
+新数据的起始位置更靠前，分为两次copy，先覆盖已有数据（...部分），再在已有数据起始位置之前填充新数据（===部分）。
+
+覆盖是调用`CopyBufToDataCache(0, chunkPos + len - chunkPos_, data + chunkPos_ - chunkPos);`，chunk前填充新数据是调用`AddDataBefore(chunkPos_ - chunkPos, data);`。
+
+先分析CopyBufToDataCache：
+
+第一个参数是chunk的起始位置，第二个是copy的长度（`chunkPos + len - chunkPos_`就是`...`这部分数据的长度），第三个是copy的数据（`data + chunkPos_ - chunkPos`就是新写入数据`...`的起始位置）。
+
+
+
+
+再看AddDataBefore：
+
+第一个参数是copy的长度（`chunkPos_ - chunkPos`就是`===`这部分的长度），第二个是copy的数据（`data`就是新写入数据`===`的起始位置）
+
+
+上述两个copy数据的过程，还需要考虑block和page的切分和index计算，这两个函数中的切分和计算过程也非常类似，因此只分析CopyBufToDataCache。
+
+```
+// curvefs/src/client/s3/client_s3_cache_manager.cpp
+void DataCache::CopyBufToDataCache(uint64_t dataCachePos, uint64_t len,
+                                    const char *data) {
+    uint64_t blockSize = s3ClientAdaptor_->GetBlockSize();  // 配置项，创建fs指定，与客户端无关，默认4M
+    uint32_t pageSize = s3ClientAdaptor_->GetPageSize();    // 配置项，各客户端单独配置，默认64K
+    uint64_t pos = chunkPos_ + dataCachePos;                // chunk上起始位置
+    uint64_t blockIndex = pos / blockSize;                  // 计算写入的起始block，根据len不同可能写入一个或多个block
+    uint64_t blockPos = pos % blockSize;                    // 计算起始block的写入位置
+    uint64_t pageIndex, pagePos;
+    uint64_t n, blockLen, m;
+    uint64_t dataOffset = 0;
+    uint64_t addLen = 0;
+    ......
+    if (dataCachePos + len > len_) {
+        len_ = dataCachePos + len;  // 更新chunk len
+    }
+    while (len > 0) {   // 可能跨block
+        if (blockPos + len > blockSize) {
+            n = blockSize - blockPos;   // 跨block
+        } else {
+            n = len;
+        }
+        blockLen = n;
+        PageDataMap &pdMap = dataMap_[blockIndex];
+        PageData *pageData;
+        pageIndex = blockPos / pageSize;    // 计算写入的第一个page
+        pagePos = blockPos % pageSize;      // 计算写入的第一个page的起始位置
+        while (blockLen > 0) {  // 同一个block内，可能跨page
+            if (pagePos + blockLen > pageSize) {
+                m = pageSize - pagePos; // 跨page
+            } else {
+                m = blockLen;
+            }
+            if (pdMap.count(pageIndex)) {
+                pageData = pdMap[pageIndex];    // 覆盖写page
+            } else {
+                pageData = new PageData();
+                pageData->data = new char[pageSize];    // 给page分配内存
+                memset(pageData->data, 0, pageSize);
+                pageData->index = pageIndex;
+                pdMap.emplace(pageIndex, pageData); // 添加page到block
+                addLen += pageSize;
+            }
+            memcpy(pageData->data + pagePos, data + dataOffset, m); // copy数据到page
+            pageIndex++;    // 下一个page
+            blockLen -= m;  // 计算block上剩余可写长度
+            dataOffset += m;
+            pagePos = (pagePos + m) % pageSize; // 跨page的话新的位置是page的起始位置0
+        }
+
+        blockIndex++;   // 下一个block
+        len -= n;
+        blockPos = (blockPos + n) % blockSize;
+    }
+    actualLen_ += addLen;   // 实际分配page的len总和，chunk可能有空洞没有分配page
+    ......
+}
+
+
+
+```
+
+
+
+```
+// 场景2：
+/*
+    ------         ---***    DataCache
+ ===..................       WriteData
+*/
+```
+
+这种场景分3次copy，第一次copy头部数据（`===`）和第二次中间数据copy（`...`）参考场景1，第三次是MergeDataCacheToDataCache，这个是把末尾的已有的chunk数据（`***`）合并过来。
+
+mergeDataCacheVer：
+这个保存的是跨chunk合并的其他chunk数据，第一个chunk不包括在内。
+
+其他几个场景也类似逻辑，不再分析。
+
+```
+// 场景3：
+/*
+         ------    ------         DataCache
+      ---------------------       WriteData
+*/
+
+
+
+
+
+// 场景4：
+/*
+    --------       DataCache
+     -----         WriteData
+*/
+
+
+// 场景5：
+/*
+      ------         ------    DataCache
+        ----------------       WriteData
+*/
+
+
+
+
+// 场景6：
+/*
+         ------         ------         DataCache
+            --------------------       WriteData
+*/
+
+
+```
+
+用户数据写入buffer（chunk - block - page）之后，会通过flush接口进行下刷落盘（可能是本地磁盘缓存或S3集群，根据是否开启磁盘写缓存配置决定），flush有2种场景会触发，一是用户主动调用fuse flush api
+，二是定时任务定期调用。
+
+taskPool线程池（具体实现是在`src/common/concurrent/task_thread_pool.h`）会进行实际flush操作，初始化是在`curvefs/src/client/s3/client_s3_adaptor.cpp:S3ClientAdaptorImpl::Init() --> taskPool_.Start(chunkFlushThreads_); // chunkFlushThreads_是配置项，决定线程池线程数量，默认值s3.chunkFlushThreads=5`。
+
+后台定期刷新线程的初化是在`curvefs/src/client/s3/client_s3_adaptor.cpp:S3ClientAdaptorImpl::Init() --> bgFlushThread_ = Thread(&S3ClientAdaptorImpl::BackGroundFlush, this); --> S3ClientAdaptorImpl::BackGroundFlush()`，定期刷新的间隔有2个配置项：
+```
+- s3.intervalSec=3   // 后台flush线程的轮询等待时间，间隔这个时间检查有没有要flush的内存buffer数据
+- s3.flushIntervalSec=5 // 内存buffer中的数据要在内存中留存这个间隔才会下刷（除非用户主动flush），等待而不是立即下刷主要是为了做IO合并以及读加速，force刷新场景下忽略这个时间
+```
+
+flush请求Enqueue线程池的逻辑是在触发flush函数调用里进行的，也就是用户主动调用fuse flush接口或者定时任务调用如：
+- `curvefs/src/client/s3/client_s3_adaptor.cpp:S3ClientAdaptorImpl::Flush()`    // 用户主动调用fuse flush api场景调用`FileCacheManager::Flush()`进行Enqueue操作，Enqueue之前会封装回调函数和相关参数
+- `curvefs/src/client/s3/client_s3_cache_manager.cpp:FsCacheManager::FsSync()`  // 定时任务场景调用`FileCacheManager::Flush()`进行Enqueue操作
+
+线程池处理线程是`src/common/concurrent/task_thread_pool.h:TaskThreadPool::virtual void ThreadFunc()`，之后流程是：
+```
+curvefs/src/client/s3/client_s3_adaptor.cpp:S3ClientAdaptorImpl::FlushChunkClosure()
+    curvefs/src/client/s3/client_s3_cache_manager.cpp:ChunkCacheManager::Flush()    // flush结束会把写buffer转存成读buffer
+        curvefs/src/client/s3/client_s3_cache_manager.cpp:DataCache::Flush()        // 以4M block为单位flush到本地磁盘缓存或S3集群
+            s3ClientAdaptor_->AllocS3ChunkId(fsId, &chunkId);       // 每次flush block会从MDS申请chunk id，保证新数据不会覆盖老数据
+            curvefs::common::s3util::GenObjName(chunkId, blockIndex, 0, fsId, inodeId);  // 用申请到的chunk id生成S3对象名，本地磁盘上的文件名与S3对象名一一对应完全一致
+        
+            for (auto iter = uploadTasks.begin(); iter != uploadTasks.end();
+                ++iter) {
+                if (!useDiskCache) {
+                    s3ClientAdaptor_->GetS3Client()->UploadAsync(*iter);        // 未配置本地磁盘写缓存，异步上传到S3集群
+                } else {
+                    s3ClientAdaptor_->GetDiskCacheManager()->Enqueue(*iter);    // 异步下刷到本地磁盘缓存
+                }
+            }
+
+```
+
+异步下刷磁盘写缓存操作流程与flush的后台刷新流程类似，也是通过taskPool线程池来实现多线程并发操作，相关实现函数为：
+- 初始化线程池：`curvefs/src/client/s3/disk_cache_manager_impl.cpp:DiskCacheManagerImpl::Init() --> taskPool_.Start(threads_)， threads_为配置项diskCache.threads=5`
+- task入队：`curvefs/src/client/s3/disk_cache_manager_impl.cpp:DiskCacheManagerImpl::Enqueue()`
+- 线程处理task：`curvefs/src/client/s3/disk_cache_manager_impl.cpp:DiskCacheManagerImpl::WriteClosure()`，最终会调用到本地文件系统的write接口`PosixWrapper::write()`，配置项`diskCache.forceFlush=true`决定是否在调用本地文件系统write接口后执行fdatasync。写完本地磁盘缓存之后，还会创建硬链接到读缓存目录，供读缓存使用`DiskCacheManagerImpl::WriteDiskFile() --> diskCacheManager_->LinkWriteToRead()`。
+
+
+
+### CurveBS volume存储引擎
+TODO
+
+
 
 
 ## 3.7. 元数据节点扩容流程
