@@ -1805,248 +1805,8 @@ curvefs/src/metaserver/metaserver_service.cpp:MetaServerServiceImpl::CreateParti
 
 ## 3.3. 删除文件系统 --- 程义
 ## 3.4. 创建inode --- 程义 
-## 3.5. 读IO流程
-读IO的大致流程如下图所示：
 
-![curvefs-read](http://assets.processon.com/chart_image/627383081efad40730595407.png)
-
-
-其中用户态读IO系统调用到内核态再到fuse这块的逻辑这里不详细分析，可以参考3.1节内容。
-
-curve-fuse到curve-metaserver的RPC请求流程也比较简单，可以参考上面几节的内容，或者1.1节内容。这里重点分析curve-fuse到S3或者CurveBS volume存储引擎的相关流程。
-
-S3和volume存储引擎的curve-fuse client实现分别是在`curvefs/src/client/fuse_s3_client.h:FuseS3Client`和`curvefs/src/client/fuse_volume_client.h:FuseVolumeClient`中，他们都继承自`curvefs/src/client/fuse_client.h:FuseClient`。
-
-
-### S3存储引擎
-
-首先分析S3存储引擎的读IO流程，首先会尝试从cache中读数据，读cache的相关流程概述可参考1.5节的数据磁盘缓存介绍。这里简要描述下，cache层级关系为：
-file cache - disk cache - chunk，其中chunk就是本地磁盘上缓存的chunk文件。
-
-相关处理函数入口是`curvefs/src/client/fuse_s3_client.cpp:FuseS3Client::FuseOpRead`，
-
-```
-CURVEFS_ERROR FuseS3Client::FuseOpRead(fuse_req_t req, fuse_ino_t ino,
-                                       size_t size, off_t off,
-                                       struct fuse_file_info *fi, char *buffer,
-                                       size_t *rSize) {
-    // check align
-    ......
-    // check inode
-    std::shared_ptr<InodeWrapper> inodeWrapper;
-    CURVEFS_ERROR ret = inodeManager_->GetInode(ino, inodeWrapper);
-    ......
-    // check offset and len
-    uint64_t fileSize = inodeWrapper->GetLength();
-    ......
-    // Read do not change inode. so we do not get lock here.
-    int rRet = s3Adaptor_->Read(ino, off, len, buffer);   // S3ClientAdaptorImpl::Read
-    if (rRet < 0) {
-        LOG(ERROR) << "s3Adaptor_ read failed, ret = " << rRet;
-        return CURVEFS_ERROR::INTERNAL;
-    }
-    *rSize = rRet;
-    // update atime/ctime async  // https://github.com/opencurve/curve/issues/1393
-    ......
-    return ret;
-}
-
-```
-
-读IO请求的关键逻辑在于IO跨chunk的拆分，以及读文件offset到chunk offset的映射计算，按目前的默认配置，blocksize为4M（对应到S3上对象大小），chunksize为64M（内存逻辑空间管理大小），另外FUSE层下发的IO大小默认最大为128K，因此最多跨2个chunk。
-
-还有一个关键点是S3对象名称规则，具体实现如下：
-```
-// curvefs/src/common/s3util.h
-inline std::string GenObjName(uint64_t chunkid, uint64_t index,     // index是block序号
-                              uint64_t compaction, uint64_t fsid,   // compaction是碎片整理序号
-                              uint64_t inodeid) {
-    return std::to_string(fsid) + "_" + std::to_string(inodeid) + "_" +
-           std::to_string(chunkid) + "_" + std::to_string(index) + "_" +
-           std::to_string(compaction);
-}
-```
-
-从上面的实现和配置项默认值可以看出，针对大小文件，对应保存到S3上的文件名分别为（前提是一次性顺序写入一遍）：
-1. 超过64M的文件，比如65M：`1_10001_10_0_0` ~ `1_10001_10_15_0` 以及 `1_10001_11_0_0`，共17个block对象，前16个大小为4M同属于一个chunk 10，第17个为1M属于第二个chunk 11
-2. 大于4M但不超过64M的文件，如8M：`1_10001_10_0_0` ~ `1_10001_10_1_0`，共2个4M block对象同属于一个chunk 10
-3. 小于4M的文件：`1_10001_10_0_0`，共一个与文件实际大小相同的对象属于一个chunk 10
-
-
-针对随机写入场景的大文件，其S3对象名格式与上述类似，会根据写入的offset和length来计算其所属的chunk和block来生成对象名，因为都是追加写，所以如果同属一个chunk，则chunkid会增长（如果能在内存中合并两次写入则不增长，一旦要上传到S3则从MDS申请新的chunk id），block id不变，读某个offset的时候如果有多个chunk文件都包含这个offset的数据，则读取最新的chunk也就是id最大的那个，读不到的老数据（比如最新的length小于原来已写入的length）则从更小的chunk中读取。
-
-
-本地磁盘缓存中的文件命名格式与S3上的完全一致，一一对应。目前异步刷新本地磁盘数据到S3上时不会做文件合并操作，后续会考虑增强这块功能。
-
-
-`S3ClientAdaptorImpl::Read`函数非常简单，直接看其调用的`FileCacheManager::Read`函数（TODO：这个函数的实现有点复杂，可以拆分成多个子函数）：
-```
-// curvefs/src/client/s3/client_s3_cache_manager.cpp
-int FileCacheManager::Read(uint64_t inodeId, uint64_t offset, uint64_t length,
-                           char *dataBuf) {
-    uint64_t chunkSize = s3ClientAdaptor_->GetChunkSize();  // 配置项s3.chunksize=67108864，64M
-    uint64_t index = offset / chunkSize;        // 计算chunk index，读哪个chunk
-    uint64_t chunkPos = offset % chunkSize;     // 计算chunk上的偏移量，读chunk的哪个位置
-    uint64_t readLen = 0;
-    int ret = 0;
-    uint64_t readOffset = 0;
-    std::vector<ReadRequest> totalRequests;
-
-    //  Find offset~len in the write and read cache,
-    //  and The parts that are not in the cache are placed in the totalRequests
-    while (length > 0) {
-        std::vector<ReadRequest> requests;
-        if (chunkPos + length > chunkSize) {    // 跨chunk读，要读2次或更多次
-            readLen = chunkSize - chunkPos;
-        } else {                                // 不跨chunk，只需要一次读
-            readLen = length;
-        }
-        ReadChunk(index, chunkPos, readLen, dataBuf, readOffset, &requests);    // 首先尝试读本地cache，读不到就放到totalRequests里，然后发送给S3读数据
-        totalRequests.insert(totalRequests.end(), requests.begin(),
-                             requests.end());
-        ......
-    }
-    ......
-    {
-        unsigned int maxRetry = 3;  // hardcode, fixme
-        unsigned int retry = 0;
-        ......
-        std::vector<S3ReadResponse> responses;
-        while (retry < maxRetry) {
-            std::vector<S3ReadRequest> totalS3Requests;
-            auto iter = totalRequests.begin();
-            uint64_t fileLen;
-            {   // 把请求转换成可以发送给S3的请求格式
-                ......
-                    std::vector<S3ReadRequest> s3Requests;
-                    GenerateS3Request(*iter, s3InfoListIter->second, dataBuf,
-                                      &s3Requests, inode->fsid(),
-                                      inode->inodeid());
-                    totalS3Requests.insert(totalS3Requests.end(),
-                                           s3Requests.begin(),
-                                           s3Requests.end());
-                }
-            }
-            ......
-            ret = ReadFromS3(totalS3Requests, &responses, fileLen);  // 读S3数据
-            if (ret < 0) {
-                retry++;
-                responses.clear();
-                if (ret != -2 || retry == maxRetry) {   // 非预期错误或者达到重试次数
-                    LOG(ERROR) << "read from s3 failed. ret:" << ret;
-                    return ret;
-                } else {       // 预期错误是指s3对象不存在，目前可能是metaserver碎片整理服务合并了S3对象导致，重试
-                    // ret -2 refs s3obj not exist
-                    // clear inodecache && get again
-                    LOG(INFO) << "inode cache maybe steal, try to get latest";
-                    ::curve::common::UniqueLock lgGuard =
-                        inodeWrapper->GetUniqueLock();
-                    auto r = inodeWrapper->RefreshS3ChunkInfo();    // 重新获取inode的s3info信息，看对象是否能读到
-                    if (r != CURVEFS_ERROR::OK) {
-                        LOG(WARNING) << "refresh inode fail, ret:" << ret;
-                        return -1;
-                    }
-    ......
-        // 合并读到的数据
-        auto repIter = responses.begin();
-        for (; repIter != responses.end(); repIter++) {
-            VLOG(6) << "readOffset:" << repIter->GetReadOffset()
-                    << ",bufLen:" << repIter->GetBufLen();
-            memcpy(dataBuf + repIter->GetReadOffset(),
-                repIter->GetDataBuf(), repIter->GetBufLen());
-        }
-    }
-    return readOffset;
-}
-
-
-int FileCacheManager::ReadFromS3(const std::vector<S3ReadRequest> &requests,
-                                 std::vector<S3ReadResponse> *responses,
-                                 uint64_t fileLen) {
-    uint64_t chunkSize = s3ClientAdaptor_->GetChunkSize();   // 配置项：默认4M
-    uint64_t blockSize = s3ClientAdaptor_->GetBlockSize();   // 配置项：默认64M
-    std::vector<S3ReadRequest>::const_iterator iter = requests.begin();
-    std::atomic<uint64_t> pendingReq(0);
-    curve::common::CountDownEvent cond(1);
-    bool async = false;             // 目前写死同步下载S3对象
-    ......
-    for (; iter != requests.end(); iter++) {
-        uint64_t blockIndex = iter->offset % chunkSize / blockSize; // 计算要读的block，以及block上的offset，chunk以及其上的offset
-        uint64_t blockPos = iter->offset % chunkSize % blockSize;
-        uint64_t chunkIndex = iter->offset / chunkSize;
-        uint64_t chunkPos = iter->offset % chunkSize;
-        uint64_t len = iter->len;
-        uint64_t n = 0;
-        uint64_t readOffset = 0;
-        uint64_t objectOffset = iter->objectOffset;
-
-        std::vector<uint64_t> &dataCacheVec = dataCacheMap[chunkIndex];
-        dataCacheVec.push_back(chunkPos);
-        S3ReadResponse response(len);
-        ......
-        // prefetch read
-        if (s3ClientAdaptor_->HasDiskCache()) {
-            ......
-            // 默认预读1个block，也就是4M，s3.prefetchBlocks=1
-            // prefetch object from s3
-            PrefetchS3Objs(prefetchObjs);
-        }
-        while (len > 0) {
-            if (blockPos + len > blockSize) {   // 跨block读
-                n = blockSize - blockPos;
-            } else {
-                n = len;
-            }
-            assert(blockPos >= objectOffset);
-            std::string name = curvefs::common::s3util::GenObjName(
-                iter->chunkId, blockIndex, iter->compaction, iter->fsId,
-                iter->inodeId);
-            ......
-                if (s3ClientAdaptor_->HasDiskCache() &&
-                    s3ClientAdaptor_->GetDiskCacheManager()->IsCached(name)) {
-                    VLOG(9) << "cached in disk: " << name;
-                    ret = s3ClientAdaptor_->GetDiskCacheManager()->Read(    // 尝试从缓存盘读
-                        name, response.GetDataBuf() + readOffset,
-                        blockPos - objectOffset, n);
-                    ......
-                } else {
-                    VLOG(9) << "not cached in disk: " << name;
-                    ret = s3ClientAdaptor_->GetS3Client()->Download(    // 从S3下载对象
-                        name, response.GetDataBuf() + readOffset,
-                        blockPos - objectOffset, n);
-            ......
-            }
-            // 读下一block
-            len -= n;
-            readOffset += n;
-            blockIndex++;
-            blockPos = (blockPos + n) % blockSize;
-            objectOffset = 0;
-        }
-        // 汇总读到的数据
-        response.SetReadOffset(iter->readOffset);
-        VLOG(6) << "response readOffset:" << response.GetReadOffset()
-                << ",response len:" << response.GetBufLen()
-                << ",bufLen:" << readOffset;
-        responses->emplace_back(std::move(response));
-        ......
-    // 更新本地磁盘缓存
-    uint32_t i = 0;
-    for (auto &dataCacheMapIter : dataCacheMap) {
-        ......
-    }
-
-    return 0;
-}
-
-```
-
-### CurveBS volume存储引擎
-
-TODO
-
-
-## 3.6. 写IO流程
+## 3.5. 写IO流程
 ### S3存储引擎
 写IO流程主要分为3个阶段，首先写入内存buffer，也即通常理解的pagecache，之后异步flush落盘，只是这里的落盘可能分为两种场景，一种是配置了本地磁盘写缓存，一种是没配置磁盘写缓存（可能是只配置了读缓存，也可能没有配置缓存盘）。落到本地磁盘缓存后，之后异步刷新到S3存储引擎，如果没有配置磁盘写缓存则直接flush到S3上。关于缓存的介绍可以参考1.6节。
 
@@ -2354,6 +2114,246 @@ curvefs/src/client/s3/client_s3_adaptor.cpp:S3ClientAdaptorImpl::FlushChunkClosu
 ### CurveBS volume存储引擎
 TODO
 
+
+## 3.6. 读IO流程
+读IO的大致流程如下图所示：
+
+![curvefs-read](http://assets.processon.com/chart_image/627383081efad40730595407.png)
+
+
+其中用户态读IO系统调用到内核态再到fuse这块的逻辑这里不详细分析，可以参考3.1节内容。
+
+curve-fuse到curve-metaserver的RPC请求流程也比较简单，可以参考上面几节的内容，或者1.1节内容。这里重点分析curve-fuse到S3或者CurveBS volume存储引擎的相关流程。
+
+S3和volume存储引擎的curve-fuse client实现分别是在`curvefs/src/client/fuse_s3_client.h:FuseS3Client`和`curvefs/src/client/fuse_volume_client.h:FuseVolumeClient`中，他们都继承自`curvefs/src/client/fuse_client.h:FuseClient`。
+
+
+### S3存储引擎
+
+首先分析S3存储引擎的读IO流程，首先会尝试从cache中读数据，读cache的相关流程概述可参考1.5节的数据磁盘缓存介绍。这里简要描述下，cache层级关系为：
+file cache - disk cache - chunk，其中chunk就是本地磁盘上缓存的chunk文件。
+
+相关处理函数入口是`curvefs/src/client/fuse_s3_client.cpp:FuseS3Client::FuseOpRead`，
+
+```
+CURVEFS_ERROR FuseS3Client::FuseOpRead(fuse_req_t req, fuse_ino_t ino,
+                                       size_t size, off_t off,
+                                       struct fuse_file_info *fi, char *buffer,
+                                       size_t *rSize) {
+    // check align
+    ......
+    // check inode
+    std::shared_ptr<InodeWrapper> inodeWrapper;
+    CURVEFS_ERROR ret = inodeManager_->GetInode(ino, inodeWrapper);
+    ......
+    // check offset and len
+    uint64_t fileSize = inodeWrapper->GetLength();
+    ......
+    // Read do not change inode. so we do not get lock here.
+    int rRet = s3Adaptor_->Read(ino, off, len, buffer);   // S3ClientAdaptorImpl::Read
+    if (rRet < 0) {
+        LOG(ERROR) << "s3Adaptor_ read failed, ret = " << rRet;
+        return CURVEFS_ERROR::INTERNAL;
+    }
+    *rSize = rRet;
+    // update atime/ctime async  // https://github.com/opencurve/curve/issues/1393
+    ......
+    return ret;
+}
+
+```
+
+读IO请求的关键逻辑在于IO跨chunk的拆分，以及读文件offset到chunk offset的映射计算，按目前的默认配置，blocksize为4M（对应到S3上对象大小），chunksize为64M（内存逻辑空间管理大小），另外FUSE层下发的IO大小默认最大为128K，因此最多跨2个chunk。
+
+还有一个关键点是S3对象名称规则，具体实现如下：
+```
+// curvefs/src/common/s3util.h
+inline std::string GenObjName(uint64_t chunkid, uint64_t index,     // index是block序号
+                              uint64_t compaction, uint64_t fsid,   // compaction是碎片整理序号
+                              uint64_t inodeid) {
+    return std::to_string(fsid) + "_" + std::to_string(inodeid) + "_" +
+           std::to_string(chunkid) + "_" + std::to_string(index) + "_" +
+           std::to_string(compaction);
+}
+```
+
+从上面的实现和配置项默认值可以看出，针对大小文件，对应保存到S3上的文件名分别为（前提是一次性顺序写入一遍）：
+1. 超过64M的文件，比如65M：`1_10001_10_0_0` ~ `1_10001_10_15_0` 以及 `1_10001_11_0_0`，共17个block对象，前16个大小为4M同属于一个chunk 10，第17个为1M属于第二个chunk 11
+2. 大于4M但不超过64M的文件，如8M：`1_10001_10_0_0` ~ `1_10001_10_1_0`，共2个4M block对象同属于一个chunk 10
+3. 小于4M的文件：`1_10001_10_0_0`，共一个与文件实际大小相同的对象属于一个chunk 10
+
+
+针对随机写入场景的大文件，其S3对象名格式与上述类似，会根据写入的offset和length来计算其所属的chunk和block来生成对象名，因为都是追加写，所以如果同属一个chunk，则chunkid会增长（如果能在内存中合并两次写入则不增长，一旦要上传到S3则从MDS申请新的chunk id），block id不变，读某个offset的时候如果有多个chunk文件都包含这个offset的数据，则读取最新的chunk也就是id最大的那个，读不到的老数据（比如最新的length小于原来已写入的length）则从更小的chunk中读取。
+
+
+本地磁盘缓存中的文件命名格式与S3上的完全一致，一一对应。目前异步刷新本地磁盘数据到S3上时不会做文件合并操作，后续会考虑增强这块功能。
+
+
+`S3ClientAdaptorImpl::Read`函数非常简单，直接看其调用的`FileCacheManager::Read`函数（TODO：这个函数的实现有点复杂，可以拆分成多个子函数）：
+```
+// curvefs/src/client/s3/client_s3_cache_manager.cpp
+int FileCacheManager::Read(uint64_t inodeId, uint64_t offset, uint64_t length,
+                           char *dataBuf) {
+    uint64_t chunkSize = s3ClientAdaptor_->GetChunkSize();  // 配置项s3.chunksize=67108864，64M
+    uint64_t index = offset / chunkSize;        // 计算chunk index，读哪个chunk
+    uint64_t chunkPos = offset % chunkSize;     // 计算chunk上的偏移量，读chunk的哪个位置
+    uint64_t readLen = 0;
+    int ret = 0;
+    uint64_t readOffset = 0;
+    std::vector<ReadRequest> totalRequests;
+
+    //  Find offset~len in the write and read cache,
+    //  and The parts that are not in the cache are placed in the totalRequests
+    while (length > 0) {
+        std::vector<ReadRequest> requests;
+        if (chunkPos + length > chunkSize) {    // 跨chunk读，要读2次或更多次
+            readLen = chunkSize - chunkPos;
+        } else {                                // 不跨chunk，只需要一次读
+            readLen = length;
+        }
+        ReadChunk(index, chunkPos, readLen, dataBuf, readOffset, &requests);    // 首先尝试读本地cache，读不到就放到totalRequests里，然后发送给S3读数据
+        totalRequests.insert(totalRequests.end(), requests.begin(),
+                             requests.end());
+        ......
+    }
+    ......
+    {
+        unsigned int maxRetry = 3;  // hardcode, fixme
+        unsigned int retry = 0;
+        ......
+        std::vector<S3ReadResponse> responses;
+        while (retry < maxRetry) {
+            std::vector<S3ReadRequest> totalS3Requests;
+            auto iter = totalRequests.begin();
+            uint64_t fileLen;
+            {   // 把请求转换成可以发送给S3的请求格式
+                ......
+                    std::vector<S3ReadRequest> s3Requests;
+                    GenerateS3Request(*iter, s3InfoListIter->second, dataBuf,
+                                      &s3Requests, inode->fsid(),
+                                      inode->inodeid());
+                    totalS3Requests.insert(totalS3Requests.end(),
+                                           s3Requests.begin(),
+                                           s3Requests.end());
+                }
+            }
+            ......
+            ret = ReadFromS3(totalS3Requests, &responses, fileLen);  // 读S3数据
+            if (ret < 0) {
+                retry++;
+                responses.clear();
+                if (ret != -2 || retry == maxRetry) {   // 非预期错误或者达到重试次数
+                    LOG(ERROR) << "read from s3 failed. ret:" << ret;
+                    return ret;
+                } else {       // 预期错误是指s3对象不存在，目前可能是metaserver碎片整理服务合并了S3对象导致，重试
+                    // ret -2 refs s3obj not exist
+                    // clear inodecache && get again
+                    LOG(INFO) << "inode cache maybe steal, try to get latest";
+                    ::curve::common::UniqueLock lgGuard =
+                        inodeWrapper->GetUniqueLock();
+                    auto r = inodeWrapper->RefreshS3ChunkInfo();    // 重新获取inode的s3info信息，看对象是否能读到
+                    if (r != CURVEFS_ERROR::OK) {
+                        LOG(WARNING) << "refresh inode fail, ret:" << ret;
+                        return -1;
+                    }
+    ......
+        // 合并读到的数据
+        auto repIter = responses.begin();
+        for (; repIter != responses.end(); repIter++) {
+            VLOG(6) << "readOffset:" << repIter->GetReadOffset()
+                    << ",bufLen:" << repIter->GetBufLen();
+            memcpy(dataBuf + repIter->GetReadOffset(),
+                repIter->GetDataBuf(), repIter->GetBufLen());
+        }
+    }
+    return readOffset;
+}
+
+
+int FileCacheManager::ReadFromS3(const std::vector<S3ReadRequest> &requests,
+                                 std::vector<S3ReadResponse> *responses,
+                                 uint64_t fileLen) {
+    uint64_t chunkSize = s3ClientAdaptor_->GetChunkSize();   // 配置项：默认4M
+    uint64_t blockSize = s3ClientAdaptor_->GetBlockSize();   // 配置项：默认64M
+    std::vector<S3ReadRequest>::const_iterator iter = requests.begin();
+    std::atomic<uint64_t> pendingReq(0);
+    curve::common::CountDownEvent cond(1);
+    bool async = false;             // 目前写死同步下载S3对象
+    ......
+    for (; iter != requests.end(); iter++) {
+        uint64_t blockIndex = iter->offset % chunkSize / blockSize; // 计算要读的block，以及block上的offset，chunk以及其上的offset
+        uint64_t blockPos = iter->offset % chunkSize % blockSize;
+        uint64_t chunkIndex = iter->offset / chunkSize;
+        uint64_t chunkPos = iter->offset % chunkSize;
+        uint64_t len = iter->len;
+        uint64_t n = 0;
+        uint64_t readOffset = 0;
+        uint64_t objectOffset = iter->objectOffset;
+
+        std::vector<uint64_t> &dataCacheVec = dataCacheMap[chunkIndex];
+        dataCacheVec.push_back(chunkPos);
+        S3ReadResponse response(len);
+        ......
+        // prefetch read
+        if (s3ClientAdaptor_->HasDiskCache()) {
+            ......
+            // 默认预读1个block，也就是4M，s3.prefetchBlocks=1
+            // prefetch object from s3
+            PrefetchS3Objs(prefetchObjs);
+        }
+        while (len > 0) {
+            if (blockPos + len > blockSize) {   // 跨block读
+                n = blockSize - blockPos;
+            } else {
+                n = len;
+            }
+            assert(blockPos >= objectOffset);
+            std::string name = curvefs::common::s3util::GenObjName(
+                iter->chunkId, blockIndex, iter->compaction, iter->fsId,
+                iter->inodeId);
+            ......
+                if (s3ClientAdaptor_->HasDiskCache() &&
+                    s3ClientAdaptor_->GetDiskCacheManager()->IsCached(name)) {
+                    VLOG(9) << "cached in disk: " << name;
+                    ret = s3ClientAdaptor_->GetDiskCacheManager()->Read(    // 尝试从缓存盘读
+                        name, response.GetDataBuf() + readOffset,
+                        blockPos - objectOffset, n);
+                    ......
+                } else {
+                    VLOG(9) << "not cached in disk: " << name;
+                    ret = s3ClientAdaptor_->GetS3Client()->Download(    // 从S3下载对象
+                        name, response.GetDataBuf() + readOffset,
+                        blockPos - objectOffset, n);
+            ......
+            }
+            // 读下一block
+            len -= n;
+            readOffset += n;
+            blockIndex++;
+            blockPos = (blockPos + n) % blockSize;
+            objectOffset = 0;
+        }
+        // 汇总读到的数据
+        response.SetReadOffset(iter->readOffset);
+        VLOG(6) << "response readOffset:" << response.GetReadOffset()
+                << ",response len:" << response.GetBufLen()
+                << ",bufLen:" << readOffset;
+        responses->emplace_back(std::move(response));
+        ......
+    // 更新本地磁盘缓存
+    uint32_t i = 0;
+    for (auto &dataCacheMapIter : dataCacheMap) {
+        ......
+    }
+
+    return 0;
+}
+
+```
+
+### CurveBS volume存储引擎
+
+TODO
 
 
 
