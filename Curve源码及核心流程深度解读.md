@@ -450,8 +450,71 @@ void NodeImpl::handle_request_vote_response(const PeerId& peer_id, const int64_t
     }
 ```
 
+将任务提交到_apply_queue, 它会把task和回调一起放到_apply_queue去执行
+
+```
+void NodeImpl::apply(const Task& task) {
+    LogEntry* entry = new LogEntry;
+    ...
+    if (_apply_queue->execute(m, &bthread::TASK_OPTIONS_INPLACE, NULL) != 0) {
+        ...
+    }
+}
+```
+
+调用NodeImpl::apply(LogEntryAndClosure tasks[], size_t size)执行每个任务
+
+```
+void NodeImpl::apply(LogEntryAndClosure tasks[], size_t size) {
+    ...
+    // 1. 检查当前的状态是否为leader，以及task的expected_term是否等于当前term等。一旦出错就会调用task的done返回给用户
+    if (_state != STATE_LEADER || reject_new_user_logs) {
+        ...
+    }
+
+    // 2. 遍历所有task
+    for (size_t i = 0; i < size; ++i) {
+        ...
+        // 2.1 把task里面的entry放到entries数组里面
+        entries.push_back(tasks[i].entry);
+        ...
+        // 2.2 并将task放到ballot的pending_task用于投票
+        _ballot_box->append_pending_task(_conf.conf,
+                                         _conf.stable() ? NULL : &_conf.old_conf,
+                                         tasks[i].done);
+    }
+    
+    // 3. append_entries
+    _log_manager->append_entries(&entries,
+                               new LeaderStableClosure(
+                                        NodeId(_group_id, _server_id),
+                                        entries.size(),
+                                        _ballot_box));
+    // 4. 更新当前配置
+    _log_manager->check_and_set_configuration(&_conf);
+}
+```
+
+```
+void LogManager::append_entries(
+            std::vector<LogEntry*> *entries, StableClosure* done) {
+    ...
+    // 1. 分配index, 并缓存到内存中
+    if (!entries->empty()) {
+        done->_first_log_index = entries->front()->id.index;
+        _logs_in_memory.insert(_logs_in_memory.end(), entries->begin(), entries->end());
+    }
+    ...
+
+    // 2. 提交任务到_disk_queue
+    int ret = bthread::execution_queue_execute(_disk_queue, done);
+    ...
+}
+```
 
 **发送空entries**
+
+
 **发送用户数据entry**
 **follower收到entry**
 **leader收到follower响应**
