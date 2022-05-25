@@ -200,7 +200,8 @@ braft主要有三个队列：
 请参考：https://github.com/baidu/braft/blob/master/docs/cn/server.md
 
 ### 1.3.3 leader选举
-- 选举超时
+**选举超时**
+
 在调用raft node的init初始化节点的时候，会初始化四个定时器。
 ```
 CHECK_EQ(0, _vote_timer.init(this, options.election_timeout_ms));
@@ -215,7 +216,7 @@ snapshot_timer是所有节点都有的定时器，被触发后每个副本会独
 
 具体的代码可以看node.cpp中对应的的handle_xxx_timeout()。
 
-- prevote
+**prevote**
 
 超时节点发起prevote, 它会遍历所有peer，向它们发送preVote Rpc请求，回调为 OnPreVoteRPCDone，其 run 函数会调用 NodeImpl::handle_pre_vote_response。
 
@@ -304,7 +305,8 @@ void NodeImpl::handle_pre_vote_response(const PeerId& peer_id, const int64_t ter
 }
 ```
 
-- 进行选举
+**进行选举**
+
 在 elect_self 函数中
 
 ```
@@ -429,11 +431,30 @@ void NodeImpl::handle_request_vote_response(const PeerId& peer_id, const int64_t
 
 
 ### 1.3.4 日志复制
-1. 提交任务
-2. 发送空entries
-3. 发送用户数据entry
-4. follower收到entry
-5. leader收到follower响应
+**提交任务**
+
+当客户端请求过来的时候，服务端需要将request转化为log（IOBuf），并构造一个braft::Task，将Task的data设置为log，并将回调函数done构造Closure传给Task的done，当函数最终成功执行或者失败的时候会执行回调。下面是example里面的counter的一个接口：
+
+```
+    // Impelements Service methods
+    void fetch_add(const FetchAddRequest* request,
+                   CounterResponse* response,
+                   google::protobuf::Closure* done) {
+        ...
+        braft::Task task;
+        task.data = &log;
+        task.done = new FetchAddClosure(this, request, response,
+                                        done_guard.release());
+        ...
+        return _node->apply(task);
+    }
+```
+
+
+**发送空entries**
+**发送用户数据entry**
+**follower收到entry**
+**leader收到follower响应**
 
 ### 1.3.5 快照
 ### 1.3.6 配置变更
