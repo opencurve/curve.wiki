@@ -216,7 +216,9 @@ snapshot_timer是所有节点都有的定时器，被触发后每个副本会独
 具体的代码可以看node.cpp中对应的的handle_xxx_timeout()。
 
 - prevote
+
 超时节点发起prevote, 它会遍历所有peer，向它们发送preVote Rpc请求，回调为 OnPreVoteRPCDone，其 run 函数会调用 NodeImpl::handle_pre_vote_response。
+
 ```
 void NodeImpl::pre_vote(std::unique_lock<raft_mutex_t>* lck) {
     ...
@@ -239,7 +241,8 @@ void NodeImpl::pre_vote(std::unique_lock<raft_mutex_t>* lck) {
 }
 ```
 
-收到prevote rpc的节点处理请求：
+收到prevote rpc的节点处理请求：比较request里面的term和自己的当前term。如果对方的term比自己的小，则设置response的granted为false。否则比较两者的日志，对方的日志较新才会granted。
+
 ```
 void RaftServiceImpl::pre_vote(google::protobuf::RpcController* cntl_base,
                           const RequestVoteRequest* request,
@@ -256,13 +259,7 @@ void RaftServiceImpl::pre_vote(google::protobuf::RpcController* cntl_base,
 ```
 int NodeImpl::handle_pre_vote_request(const RequestVoteRequest* request,
                                       RequestVoteResponse* response) {
-    std::unique_lock<raft_mutex_t> lck(_mutex);
     ...
-    PeerId candidate_id;
-    if (0 != candidate_id.parse(request->server_id())) {
-        ...
-        return EINVAL;
-    }
 
     bool granted = false;
     do {
@@ -271,27 +268,164 @@ int NodeImpl::handle_pre_vote_request(const RequestVoteRequest* request,
             ...
             break;
         }
-
-        // get last_log_id outof node mutex
-        lck.unlock();
+        ...
         LogId last_log_id = _log_manager->last_log_id(true);
-        lck.lock();
-        // pre_vote not need ABA check after unlock&lock
+        ...
 
         granted = (LogId(request->last_log_index(), request->last_log_term())
                         >= last_log_id);
-
         ...
 
     } while (0);
 
-    response->set_term(_current_term);
-    response->set_granted(granted);
+    ...
     return 0;
 }
 ```
 
+发起prevote的node在收到RPC响应后会调用回调，也就是NodeImpl::handle_pre_vote_response。检查response中的term，如果大于自身的term，则会通过 step_down 退位成 follower 状态，并设置 term 值。如果response.granted为true，说明收到选票，更新_pre_vote_ctx，_pre_vote_ctx中存储着当前的投票情况，它的成员_quorum初始化为peer数量的一半加一，每次被grant就会减一，_pre_vote_ctx.granted是检查_quorum是否小于等于0。_pre_vote_ctx.granted为true，说明获得了大多数的选票，调用elect_self开始选举。
+
+```
+void NodeImpl::handle_pre_vote_response(const PeerId& peer_id, const int64_t term,
+                                            const RequestVoteResponse& response) {
+    ...
+    if (response.term() > _current_term) {
+        ...
+        step_down(response.term(), false, status);
+        return;
+    }
+    ...
+    if (response.granted()) {
+        _pre_vote_ctx.grant(peer_id);
+        if (_pre_vote_ctx.granted()) {
+            elect_self(&lck);
+        }
+    }
+}
+```
+
 - 进行选举
+在 elect_self 函数中
+
+```
+void NodeImpl::elect_self(std::unique_lock<raft_mutex_t>* lck) {
+    LOG(INFO) << "node " << _group_id << ":" << _server_id
+              << " term " << _current_term << " start vote and grant vote self";
+    ...
+    // 1. 如果当前是follower状态，则停止_election_timer
+    if (_state == STATE_FOLLOWER) {
+        BRAFT_VLOG << "node " << _group_id << ":" << _server_id
+                   << " term " << _current_term << " stop election_timer";
+        _election_timer.stop();
+    }
+    // 2. 将leader设置为空
+    ...
+    reset_leader_id(empty_id, status);
+
+    // 3. 把状态设置为candidate，_current_term加一，然后给自己投票
+    _state = STATE_CANDIDATE;
+    _current_term++;
+    _voted_id = _server_id;
+
+    // 4. 启动_vote_timer，该定时器负责选举阶段的超时
+    ...
+    _vote_timer.start();
+    _vote_ctx.init(_conf.conf, _conf.stable() ? NULL : &_conf.old_conf);
+
+    // 5. 获取最新的log
+    ...
+    const LogId last_log_id = _log_manager->last_log_id(true);
+    ...
+   
+    // 6. prevote类似，获取所有peer，并向其他节点发起RequestVoteRPC。不过它调用的是RaftService的request_vote函数，回调是OnRequestVoteRPCDone
+    for (std::set<PeerId>::const_iterator
+        iter = peers.begin(); iter != peers.end(); ++iter) {
+        ...
+        OnRequestVoteRPCDone* done = new OnRequestVoteRPCDone(*iter, _current_term, this);
+        ...
+        RaftService_Stub stub(&channel);
+        stub.request_vote(&done->cntl, &done->request, &done->response, done);
+    }
+
+    // 7. 给自己投票，并检查投票结果：
+    _meta_storage->set_term_and_votedfor(_current_term, _server_id);
+    _vote_ctx.grant(_server_id);
+    if (_vote_ctx.granted()) {
+        become_leader();
+    }
+}
+```
+
+收到RequestVoteRPC的节点处理请求:
+```
+int NodeImpl::handle_request_vote_request(const RequestVoteRequest* request,
+                                          RequestVoteResponse* response) {
+    ...
+
+    do {
+        // 1. 如果request中的term大于自己的term，则回退到follower状态并重启election_timeout
+        if (request->term() >= _current_term) {
+            ...
+            if (request->term() > _current_term) {
+                ...
+                step_down(request->term(), false, status);
+            }
+        } else {
+            ...
+        }
+
+        // 2. 获取最新log_id:
+        ...
+        LogId last_log_id = _log_manager->last_log_id(true);
+        ...
+        
+        // 3. 如果request中的log比自身的新，而且当前节点还没投票的话，就回退到Follower并给candidate投票。
+
+        bool log_is_ok = (LogId(request->last_log_index(), request->last_log_term())
+                          >= last_log_id);
+        if (log_is_ok && _voted_id.is_empty()) {
+            ...
+            step_down(request->term(), false, status);
+            _voted_id = candidate_id;
+            _meta_storage->set_votedfor(candidate_id);
+        }
+    } while (0);
+    ...
+}
+```
+
+发起rpc的节点收到response后处理请求:
+```
+void NodeImpl::handle_request_vote_response(const PeerId& peer_id, const int64_t term,
+                                            const RequestVoteResponse& response) {
+    BAIDU_SCOPED_LOCK(_mutex);
+
+    // 1. 首先要确认当前状态是不是candidate（因为可能选举已经成功，节点已经成为leader了）
+    if (_state != STATE_CANDIDATE) {
+        ...
+    }
+    // 2. 然后检查term是不是等于当前term（有可能收到来自上一次rpc的response）
+    if (term != _current_term) {
+        ...
+    }
+    // 3. 如果收到的term大于自身的term，则回退到follower状态。
+    if (response.term() > _current_term) {
+        ...
+        step_down(response.term(), false, status);
+        return;
+    }
+
+    // 4. 最后检查response的granted，设置 _vote_ctx的granted，然后检查当前是否赢得选举（策略和prevote一样），如果赢了，就调用become_leader
+    if (response.granted()) {
+        _vote_ctx.grant(peer_id);
+        if (_vote_ctx.granted()) {
+            become_leader();
+        }
+    }
+}
+```
+
+如果vote_timer被触发的时候节点还处于candidate状态（也就是没选出leader）的话，就会调用NodeImpl::handle_vote_timeout, 如果设置了raft_step_down_when_vote_timedout，就回退到follower开始新的prevote，否则就直接开始新的选举。
 
 
 ### 1.3.4 日志复制
