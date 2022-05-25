@@ -208,8 +208,89 @@ CHECK_EQ(0, _election_timer.init(this, options.election_timeout_ms));
 CHECK_EQ(0, _stepdown_timer.init(this, options.election_timeout_ms));
 CHECK_EQ(0, _snapshot_timer.init(this, options.snapshot_interval_s * 1000));
 ```
+vote_timer是成为Candidate后的超时时间，如果超过这个时间没赢得选举的话会（重新prevote/vote）
+election_timer是选举超时的定时器，定时器被触发后，
+stepdown_timer是leader的一个定时器，如果在一段时间内leader和大多数副本都失去了联系，那么会主动退步为follower
+snapshot_timer是所有节点都有的定时器，被触发后每个副本会独立打快照
+
+具体的代码可以看node.cpp中对应的的handle_xxx_timeout()。
 
 - prevote
+超时节点发起prevote, 它会遍历所有peer，向它们发送preVote Rpc请求，回调为 OnPreVoteRPCDone，其 run 函数会调用 NodeImpl::handle_pre_vote_response。
+```
+void NodeImpl::pre_vote(std::unique_lock<raft_mutex_t>* lck) {
+    ...
+
+    for (std::set<PeerId>::const_iterator iter = peers.begin(); iter != peers.end(); ++iter) {
+        if (*iter == _server_id) {
+            continue;
+        }
+        ...
+
+        OnPreVoteRPCDone* done = new OnPreVoteRPCDone(*iter, _current_term, this);
+
+        ...
+
+        RaftService_Stub stub(&channel);
+        stub.pre_vote(&done->cntl, &done->request, &done->response, done);
+    }
+
+    ...
+}
+```
+
+收到prevote rpc的节点处理请求：
+```
+void RaftServiceImpl::pre_vote(google::protobuf::RpcController* cntl_base,
+                          const RequestVoteRequest* request,
+                          RequestVoteResponse* response,
+                          google::protobuf::Closure* done) {
+    ...
+
+    // TODO: should return butil::Status
+    int rc = node->handle_pre_vote_request(request, response);
+    ...
+}
+```
+
+```
+int NodeImpl::handle_pre_vote_request(const RequestVoteRequest* request,
+                                      RequestVoteResponse* response) {
+    std::unique_lock<raft_mutex_t> lck(_mutex);
+    ...
+    PeerId candidate_id;
+    if (0 != candidate_id.parse(request->server_id())) {
+        ...
+        return EINVAL;
+    }
+
+    bool granted = false;
+    do {
+        if (request->term() < _current_term) {
+            // ignore older term
+            ...
+            break;
+        }
+
+        // get last_log_id outof node mutex
+        lck.unlock();
+        LogId last_log_id = _log_manager->last_log_id(true);
+        lck.lock();
+        // pre_vote not need ABA check after unlock&lock
+
+        granted = (LogId(request->last_log_index(), request->last_log_term())
+                        >= last_log_id);
+
+        ...
+
+    } while (0);
+
+    response->set_term(_current_term);
+    response->set_granted(granted);
+    return 0;
+}
+```
+
 - 进行选举
 
 
