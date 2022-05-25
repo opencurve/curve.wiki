@@ -514,8 +514,24 @@ void LogManager::append_entries(
 
 **发送空entries**
 
+当一个节点当选为leader之后，会为所有其他节点创建一个replicator，然后调用Replicator::start，该函数最后会调用Replicator::_send_empty_entries向其他节点发送空的AppendEntries RPC。follower收到leader的append entries之后，会去比较request中的log id和term。最后会调用回调_on_rpc_returned。
+
+```
+void Replicator::_on_rpc_returned(ReplicatorId id, brpc::Controller* cntl,
+                     AppendEntriesRequest* request, 
+                     AppendEntriesResponse* response,
+                     int64_t rpc_send_time) {
+    // 1. 进行一系列的检查
+    ... 
+    // 2. 正式发起_send_entries
+    r->_send_entries();
+    return;
+}
+```
 
 **发送用户数据entry**
+
+
 **follower收到entry**
 **leader收到follower响应**
 
