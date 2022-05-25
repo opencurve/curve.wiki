@@ -184,7 +184,7 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
 
 ## 1.3 braft（李小翠）TODO
 如果不了解raft，建议先阅读[raft论文](https://raft.github.io/raft.pdf)。这里主要简单介绍braft的工程实践。
-### braft线程模型
+### 1.3.1 braft线程模型
 braft的基本I/O线程模型如下：
 
 ![Untitled Diagram drawio (24)](https://user-images.githubusercontent.com/15689619/168593081-f618c492-cb2a-4bc5-9f16-95d872c08f8d.png)
@@ -196,30 +196,32 @@ braft主要有三个队列：
 
 在了解线程模型之后，我们将学习两部分，一是braft的使用，二是braft对raft算法几个重要流程的实现:leader选举、日志复制、快照、配置变更
 
-### 1.3.1 braft使用
+### 1.3.2 braft使用
 请参考：https://github.com/baidu/braft/blob/master/docs/cn/server.md
 
-### 1.3.2 leader选举
+### 1.3.3 leader选举
 - 选举超时
 在调用raft node的init初始化节点的时候，会初始化四个定时器。
-`CHECK_EQ(0, _vote_timer.init(this, options.election_timeout_ms));`
-`CHECK_EQ(0, _election_timer.init(this, options.election_timeout_ms));`
-`CHECK_EQ(0, _stepdown_timer.init(this, options.election_timeout_ms));`
-`CHECK_EQ(0, _snapshot_timer.init(this, options.snapshot_interval_s * 1000));`
+```
+CHECK_EQ(0, _vote_timer.init(this, options.election_timeout_ms));
+CHECK_EQ(0, _election_timer.init(this, options.election_timeout_ms));
+CHECK_EQ(0, _stepdown_timer.init(this, options.election_timeout_ms));
+CHECK_EQ(0, _snapshot_timer.init(this, options.snapshot_interval_s * 1000));
+```
 
 - prevote
 - 进行选举
 
 
-### 1.3.3 日志复制
+### 1.3.4 日志复制
 1. 提交任务
 2. 发送空entries
 3. 发送用户数据entry
 4. follower收到entry
 5. leader收到follower响应
 
-### 1.3.4 快照
-### 1.3.5 配置变更
+### 1.3.5 快照
+### 1.3.6 配置变更
 
 ## 1.4. gflags及配置管理模块
 Curve由于历史遗留问题，一部分模块使用了自己编写的配置管理模块来管理配置项和配置文件，另一部分则使用了gflags进行管理，二者的区别主要是，gflags支持通过进程命令行、宏定义（支持默认值）、配置文件导入等方式来初始化配置项的值；而curve自己实现的配置管理模块则只支持从配置文件导入，并且不支持代码中设置配置项的默认值（如果不在配置文件中显式配置则会导致进程fatal退出）。如后续新增配置项，请优先使用gflags管理方式。
