@@ -594,13 +594,16 @@ void LogManager::append_entries(
 当follower返回RPC后会调用_on_rpc_returned，前面的部分和空的rpc一样，但是有一个分支不一样，它会调用BallotBox::commit_at去投票并决定是否更新commit index
 
 ### 1.3.5 快照
+
 请参考：https://github.com/baidu/braft/blob/master/docs/cn/server.md#%E5%AE%9E%E7%8E%B0snapshot
 
 
 ### 1.3.6 配置变更
+
 braft提供了一系列API用来控制复制主或者具体节点, 可以选择在程序里面调用API或者使用braft_cli来给节点发远程控制命令。请参考：https://github.com/baidu/braft/blob/master/docs/cn/cli.md
 
 **修改成员**
+
 请参考：https://github.com/baidu/braft/blob/master/docs/cn/server.md#%E8%8A%82%E7%82%B9%E9%85%8D%E7%BD%AE%E5%8F%98%E6%9B%B4
 
 ```
@@ -620,7 +623,9 @@ void NodeImpl::ConfigurationCtx::next_stage() {
 ```
 
 **leader切换**
+
 请参考：https://github.com/baidu/braft/blob/master/docs/cn/server.md#%E8%BD%AC%E7%A7%BBleader
+
 和修改成员一样，transfer_leader接口也会先获取leader，然后向CliService发起transfer_leader请求。收到的服务器获取对应的node，然后调用NodeImpl::transfer_leadership_to
 
 ```
