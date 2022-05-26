@@ -620,6 +620,60 @@ NodeImpl::remove_peer和NodeImpl::change_peers的代码类似，最后都会调�
 **NodeImpl::ConfigurationCtx::next_stage**
 
 配置变更是由NodeImpl::ConfigurationCtx来完成的，分为几个阶段：
+STAGE_CATCHING_UP：追赶阶段，如果有新的节点加入就需要追赶之后再配置变更
+STAGE_JOINT：共同一致状态，新旧配置共同起作用
+STAGE_STABLE：稳定状态，说明新的配置在majority上提交了，进入稳定状态让新配置单独起作用
+
+```
+void NodeImpl::ConfigurationCtx::next_stage() {
+    CHECK(is_busy());
+    switch (_stage) {
+    case STAGE_CATCHING_UP:
+        ...
+    case STAGE_JOINT:
+        ...
+    case STAGE_STABLE:
+        ...
+    case STAGE_NONE:
+        ...
+    }
+}
+```
+
+**leader切换**
+
+和修改成员一样，transfer_leader接口也会先获取leader，然后向CliService发起transfer_leader请求。收到的服务器获取对应的node，然后调用NodeImpl::transfer_leadership_to
+
+```
+int NodeImpl::transfer_leadership_to(const PeerId& peer) {
+    ...
+    // 1. 没有指定peer，就从replicator_group找出next_index最大的follower作为目标。
+    if (peer_id == ANY_PEER) {
+        ...
+        if (_replicator_group.find_the_next_candidate(&peer_id, _conf) != 0) {
+            return -1;    
+        }
+    }
+
+    ...
+    // 2. 发起leader切换
+    const int rc = _replicator_group.transfer_leadership_to(peer_id, last_log_index);
+    ...
+}
+```
+如果一切正常，获取当前的last_log_index然后调用ReplicatorGroup::transfer_leadership_to向follower发起RaftService::timeout_now请求
+
+```
+int Replicator::_transfer_leadership(int64_t log_index) {
+   ...
+        _send_timeout_now(true, false);
+   ...
+}
+```
+
+follower收到timeout_now请求后调用NodeImpl::handle_timeout_now_request，在response里面将term设置为_current_term + 1，然后调用elect_self发起选举。
+leader成功发送timeout_now请求后，将_state设置为transferring，调用状态机的on_leader_stop，然后开启_transfer_timer定时器，如果超时还没有transfer成功，就调用NodeImpl::handle_transfer_timeout停止transfer，并将_state设置回leader.
+
 
 ## 1.4. gflags及配置管理模块
 Curve由于历史遗留问题，一部分模块使用了自己编写的配置管理模块来管理配置项和配置文件，另一部分则使用了gflags进行管理，二者的区别主要是，gflags支持通过进程命令行、宏定义（支持默认值）、配置文件导入等方式来初始化配置项的值；而curve自己实现的配置管理模块则只支持从配置文件导入，并且不支持代码中设置配置项的默认值（如果不在配置文件中显式配置则会导致进程fatal退出）。如后续新增配置项，请优先使用gflags管理方式。
