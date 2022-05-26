@@ -531,12 +531,95 @@ void Replicator::_on_rpc_returned(ReplicatorId id, brpc::Controller* cntl,
 
 **发送用户数据entry**
 
+```
+void Replicator::_send_entries() {
+    // 1. 调用_fill_common_fields填充request
+    ...
+    if (_fill_common_fields(request.get(), _next_index - 1, false) != 0) {
+       // 1.1 填充失败，意味着当前index为0，需要安装快照
+        _reset_next_index();
+        return _install_snapshot();
+    }
+    
+    // 2. 获取entry并添加到request中
+    for (int i = 0; i < max_entries_size; ++i) {
+        ...
+        request->add_entries()->Swap(&em);
+    }
+    
+    // 3. 没有entry, 等待新任务到来
+    if (request->entries_size() == 0) {
+        ...
+        return _wait_more_entries();
+    }
+    ...
+
+    // 4. 发送entries
+    stub.append_entries(cntl.release(), request.release(), 
+                        response.release(), done);
+    _wait_more_entries();
+}
+```
 
 **follower收到entry**
+
+前面的步骤和收到空的entries是一样的，然后构造一个FollowerStableClosure传给LogManager::append_entries试图追加entries。
+
+```
+void LogManager::append_entries(
+            std::vector<LogEntry*> *entries, StableClosure* done) {
+    ...
+    // 1. 检查并解决冲突
+    if (!entries->empty() && check_and_resolve_conflict(entries, done) != 0) {
+        ...
+    }
+ 
+    // 2. 插入缓存
+    for (size_t i = 0; i < entries->size(); ++i) {
+            ...
+            _config_manager->add(conf_entry);
+            ...
+    }
+    ...
+
+    // 3. 提交到_disk_queue持久化 
+    int ret = bthread::execution_queue_execute(_disk_queue, done);
+    ...
+}
+```
+持久化成功后调用done->Run()，也就是FollowerStableClosure::Run()，该函数最后会检查一下term来判断leader有没有变化，如果一切正常，则调用BallotBox::set_last_committed_indexcommit index更新commit index
+如果更新成功，就调用FsmCaller的on_committed，on_committed将构造一个任务提交到execution_queue里面，最后调用FSMCaller::do_committed去调用用户传入的自定义的StateMachine::on_apply函数执行状态机的操作。
+
 **leader收到follower响应**
+当follower返回RPC后会调用_on_rpc_returned，前面的部分和空的rpc一样，但是有一个分支不一样，它会调用BallotBox::commit_at去投票并决定是否更新commit index
 
 ### 1.3.5 快照
+
+
+
+
+
+
 ### 1.3.6 配置变更
+braft提供了一系列API用来控制复制主或者具体节点, 可以选择在程序里面调用API或者使用braft_cli来给节点发远程控制命令。请参考：https://github.com/baidu/braft/blob/master/docs/cn/cli.md
+
+**修改成员**
+
+add_peer，remove_peer和change_peers都是增加或者减少复制组成员的，它们首先都会调用get_leader获取对应的leader，然后向leader所在的服务器发起CliService::add_peer调用。收到的服务器获取leader_id对应的node，然后调用NodeImpl::add_peer，NodeImpl::remove_peer和NodeImpl::change_peers。
+
+```
+void NodeImpl::add_peer(const PeerId& peer, Closure* done) {
+    BAIDU_SCOPED_LOCK(_mutex);
+    Configuration new_conf = _conf.conf;
+    new_conf.add_peer(peer);
+    return unsafe_register_conf_change(_conf.conf, new_conf, done);
+}
+```
+NodeImpl::remove_peer和NodeImpl::change_peers的代码类似，最后都会调用unsafe_register_conf_change。该函数会检查当前状态是否是leader，以及_conf_ctx是否忙碌（也就是是否有另一个配置变更在发生），如果一切正常就会调用NodeImpl::ConfigurationCtx::start开始配置变更。
+
+**NodeImpl::ConfigurationCtx::next_stage**
+
+配置变更是由NodeImpl::ConfigurationCtx来完成的，分为几个阶段：
 
 ## 1.4. gflags及配置管理模块
 Curve由于历史遗留问题，一部分模块使用了自己编写的配置管理模块来管理配置项和配置文件，另一部分则使用了gflags进行管理，二者的区别主要是，gflags支持通过进程命令行、宏定义（支持默认值）、配置文件导入等方式来初始化配置项的值；而curve自己实现的配置管理模块则只支持从配置文件导入，并且不支持代码中设置配置项的默认值（如果不在配置文件中显式配置则会导致进程fatal退出）。如后续新增配置项，请优先使用gflags管理方式。
