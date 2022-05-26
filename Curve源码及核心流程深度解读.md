@@ -182,7 +182,7 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
 ### client端主IO路径
 ### server端主IO路径
 
-## 1.3 braft（李小翠）TODO
+## 1.3 braft（李小翠）
 如果不了解raft，建议先阅读[raft论文](https://raft.github.io/raft.pdf)。这里主要简单介绍braft的工程实践。
 ### 1.3.1 braft线程模型
 braft的基本I/O线程模型如下：
@@ -594,35 +594,14 @@ void LogManager::append_entries(
 当follower返回RPC后会调用_on_rpc_returned，前面的部分和空的rpc一样，但是有一个分支不一样，它会调用BallotBox::commit_at去投票并决定是否更新commit index
 
 ### 1.3.5 快照
-
-
-
-
+请参考：https://github.com/baidu/braft/blob/master/docs/cn/server.md#%E5%AE%9E%E7%8E%B0snapshot
 
 
 ### 1.3.6 配置变更
 braft提供了一系列API用来控制复制主或者具体节点, 可以选择在程序里面调用API或者使用braft_cli来给节点发远程控制命令。请参考：https://github.com/baidu/braft/blob/master/docs/cn/cli.md
 
 **修改成员**
-
-add_peer，remove_peer和change_peers都是增加或者减少复制组成员的，它们首先都会调用get_leader获取对应的leader，然后向leader所在的服务器发起CliService::add_peer调用。收到的服务器获取leader_id对应的node，然后调用NodeImpl::add_peer，NodeImpl::remove_peer和NodeImpl::change_peers。
-
-```
-void NodeImpl::add_peer(const PeerId& peer, Closure* done) {
-    BAIDU_SCOPED_LOCK(_mutex);
-    Configuration new_conf = _conf.conf;
-    new_conf.add_peer(peer);
-    return unsafe_register_conf_change(_conf.conf, new_conf, done);
-}
-```
-NodeImpl::remove_peer和NodeImpl::change_peers的代码类似，最后都会调用unsafe_register_conf_change。该函数会检查当前状态是否是leader，以及_conf_ctx是否忙碌（也就是是否有另一个配置变更在发生），如果一切正常就会调用NodeImpl::ConfigurationCtx::start开始配置变更。
-
-**NodeImpl::ConfigurationCtx::next_stage**
-
-配置变更是由NodeImpl::ConfigurationCtx来完成的，分为几个阶段：
-STAGE_CATCHING_UP：追赶阶段，如果有新的节点加入就需要追赶之后再配置变更
-STAGE_JOINT：共同一致状态，新旧配置共同起作用
-STAGE_STABLE：稳定状态，说明新的配置在majority上提交了，进入稳定状态让新配置单独起作用
+请参考：https://github.com/baidu/braft/blob/master/docs/cn/server.md#%E8%8A%82%E7%82%B9%E9%85%8D%E7%BD%AE%E5%8F%98%E6%9B%B4
 
 ```
 void NodeImpl::ConfigurationCtx::next_stage() {
@@ -641,7 +620,7 @@ void NodeImpl::ConfigurationCtx::next_stage() {
 ```
 
 **leader切换**
-
+请参考：https://github.com/baidu/braft/blob/master/docs/cn/server.md#%E8%BD%AC%E7%A7%BBleader
 和修改成员一样，transfer_leader接口也会先获取leader，然后向CliService发起transfer_leader请求。收到的服务器获取对应的node，然后调用NodeImpl::transfer_leadership_to
 
 ```
