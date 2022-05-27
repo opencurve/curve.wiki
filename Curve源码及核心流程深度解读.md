@@ -2027,14 +2027,883 @@ NEBD服务会引入一定的性能开销（IO时延会升高，CPU利用率会�
 ## 2.2. 创建卷 --- 程义
 ### 创建空卷 
 ### 创建clone卷
-## 2.3. 读IO流程  --- 吴宏松
-### from sdk
-### from nbd
-### from qemu
-## 2.4. 写IO流程  --- 吴宏松
-### from sdk
-### from nbd
-### from qemu
+## 2.3 IO流程  --- 吴宏松
+
+### client
+#### 关键数据结构
+
+##### `Part1 ---> Part2`
+- part1
+
+`libnebd.h`是nebdlib库，也及入口
+```
+// 回调函数
+struct NebdClientAioContext {
+    off_t offset;             // 请求的offset
+    size_t length;            // 请求的length
+    LibAioCallBack cb;        // 异步请求的回调函数
+    void* buf;                // 请求的buf
+};
+
+// 初始化nebd，仅在第一次调用的时候真正执行初始化逻辑
+int nebd_lib_init(void);
+
+// 文件相关操作
+int nebd_lib_open(const char* filename);
+int nebd_lib_close(int fd);
+int nebd_lib_pread()
+int nebd_lib_pwrite()
+int nebd_lib_aio_pread()
+int nebd_lib_aio_pwrite()
+int nebd_lib_sync()
+int nebd_lib_resize()
+int nebd_lib_flush()
+int64_t nebd_lib_getinfo()
+int nebd_lib_invalidcache()
+```
+以上面的`open`函数为例，其调用`nebd::client::nebdClient.Open()`，也即下面的`NebdClient`类中的函数
+```
+// 通信服务的客户端
+// 比如在open函数中会调用stub.OpenFile()
+class NebdClient {
+
+    // 初始化nebd，仅在第一次调用的时候真正执行初始化逻辑
+    int Init(const char* confpath);
+
+    // 打开/读写文件 
+    int Open(const char* filename, const NebdOpenFlags* flags);
+    int Close(int fd);
+    int AioRead(int fd, NebdClientAioContext* aioctx);
+    int AioWrite(int fd, NebdClientAioContext* aioctx);
+
+    // flush文件，异步函数
+    int Flush(int fd, NebdClientAioContext* aioctx);
+
+    // 获取文件info
+    int64_t GetInfo(int fd);
+
+    // 刷新cache，等所有异步请求返回
+    int InvalidCache(int fd);
+
+    // 心跳管理模块
+    std::shared_ptr<HeartbeatManager> heartbeatMgr_;
+    // 缓存模块
+    std::shared_ptr<NebdClientMetaCache> metaCache_;
+
+    NebdClientOption option_;
+    brpc::Channel channel_;
+
+};
+```
+以上面的`open`函数为例，其是brpc通信的客户端，服务端调用`NebdFileServiceImp`中对应的函数，该类介绍见下面的part2
+
+- part2
+
+`file_service.h`是part2服务端的入口:
+```
+// 通信服务的服务端
+class NebdFileServiceImpl {
+    void OpenFile()
+    void Write()
+    void Read()
+    ... 
+    
+    std::shared_ptr<NebdFileManager> fileManager_;
+}
+
+class NebdFileManager {
+    // 启动FileManager
+    int Run();
+    
+    // 打开/读写文件 
+    int Open();
+    int Close(int fd);
+    int AioRead();
+    int AioWrite();
+    
+    // 分配新的可用的fd，fd不允许和已经存在的重复
+    int GenerateValidFd();
+    
+    // 根据文件名获取/生成file entity
+    // 如果entity存在，直接返回entity指针
+    // 如果entity不存在，则创建新的entity，并插入map，然后返回
+    NebdFileEntityPtr GetOrCreateFileEntity(const std::string& fileName);
+    NebdFileEntityPtr GenerateFileEntity(int fd, const std::string& fileName);
+    // 删除指定fd对应的file entity
+    void RemoveEntity(int fd);
+    
+    // 文件名锁，对同名文件加锁
+    NameLock nameLock_;
+    // fd分配器
+    FdAllocator fdAlloc_;
+    // nebd server 文件记录管理
+
+
+    // 文件fd和file entity的映射
+    // 重点：保存了client端所有的file信息
+    FileEntityMap fileMap_;
+    
+}
+
+using FileEntityMap = std::unordered_map<int, NebdFileEntityPtr>;
+class NebdFileEntity {
+ 
+    // 初始化文件实体
+    int Init(n);
+
+    int Open(const OpenFlags* openflags);
+    /**
+     * 重新open文件，如果之前的后端存储的连接还存在则复用之前的连接
+     * 否则与后端存储建立新的连接
+     */
+    virtual int Reopen(const ExtendAttribute& xattr);
+    int Close();
+    int Extend();
+    int GetInfo();
+    int AioRead();
+    int AioWrite();
+    int Flush();
+    int InvalidCache();
+
+    // nebd server为该文件分配的唯一标识符
+    int fd_;
+    // 文件名称
+    std::string fileName_;
+    // 文件当前状态，opened表示文件已打开，closed表示文件已关闭
+    std::atomic<NebdFileStatus> status_;
+    // 该文件上一次收到心跳时的时间戳
+    std::atomic<uint64_t> timeStamp_;
+    // 元数据持久化管理，上面的reopen函数需要用到
+    MetaFileManagerPtr metaFileManager_;
+    
+    // 文件在executor open时返回上下文信息，用于后续文件请求处理
+    NebdFileInstancePtr fileInstance_;
+    // 文件对应的executor的指针
+    NebdRequestExecutor* executor_;
+}
+
+// 具体RequestExecutor中会用到的文件实例上下文信息
+// RequestExecutor需要用到的文件上下文信息都记录到FileInstance内
+class NebdFileInstance {
+ public:
+    NebdFileInstance() {}
+    virtual ~NebdFileInstance() {}
+    // 需要持久化到文件的内容，以kv形式返回，例如curve open时返回的sessionid
+    // 文件reopen的时候也会用到该内容
+    ExtendAttribute xattr;
+};
+
+// 这里以open函数为例
+int NebdFileEntity::Open(const OpenFlags* openflags) {
+    NebdFileInstancePtr fileInstance = executor_->Open(fileName_, openflags);
+}
+
+std::shared_ptr<NebdFileInstance> CurveRequestExecutor::Open() {
+    int fd = client_->Open(curveFileName, ConverToCurveOpenFlags(openFlags));
+    
+      if (fd >= 0) {
+        // 元数据持久化管理，reopen时需要
+        auto curveFileInstance = std::make_shared<CurveFileInstance>();
+        curveFileInstance->fd = fd;
+        curveFileInstance->fileName = curveFileName;
+        curveFileInstance->xattr[kSessionAttrKey] = "";
+        curveFileInstance->xattr[kOpenFlagsAttrKey] =openFlags->SerializeAsString();
+        return curveFileInstance;
+    }
+    return nullptr;
+}
+```
+上面的`client_->Open()`对应的即是下面`FileInstance`类的相关函数
+##### client
+// 每个文件一个file实例
+```
+class FileInstance {
+    int Open()
+    int Close();
+    // 同步异步读写
+    int Read(char* buf, off_t offset, size_t length, MDSClient* mdsclient);
+    int Write();
+    int AioRead();
+    int AioWrite();
+    
+    int GetFileInfo(const std::string& filename, FInfo_t* fi);
+    
+    // 保存当前file的文件信息
+    FInfo_t                 finfo_;
+
+    // MDSClient是FileInstance与mds通信的唯一出口
+    std::shared_ptr<MDSClient> mdsclient_;
+    // 每个文件都持有与MDS通信的lease，LeaseExecutor是续约执行者
+    std::unique_ptr<LeaseExecutor> leaseExecutor_;
+    
+    // IOManager4File用于管理所有向chunkserver端发送的IO
+    IOManager4File          iomanager4file_;
+}
+ 
+ 
+class IOManager4File : public IOManager {
+
+    /**
+     * 初始化函数
+     * @param: filename为当前iomanager服务的文件名
+     * @param: ioopt为当前iomanager的配置信息
+     * @param: mdsclient向下透传给metacache
+     * @return: 成功true,失败false
+     */
+    bool Initialize(const std::string& filename,const IOOption& ioOpt,MDSClient* mdsclient);
+    
+    // 同步异步读写
+    int Read(char* buf, off_t offset, size_t length, MDSClient* mdsclient);
+    int Write();
+    int AioRead();
+    int AioWrite();
+    
+     /**
+     * 因为curve client底层都是异步IO，每个IO会分配一个IOtracker跟踪IO
+     * 当这个IO做完之后，底层需要告知当前io manager来释放这个IOTracker，
+     * HandleAsyncIOResponse负责释放IOTracker
+     * @param: iotracker是返回的异步io
+     */
+    void HandleAsyncIOResponse(IOTracker* iotracker) override;
+    
+    
+    // 每个IOManager都有其IO配置，保存在iooption里
+    IOOption ioopt_;
+
+    // metacache存储当前文件的所有元数据信息
+    MetaCache mc_;
+
+    // IO最后由schedule模块向chunkserver端分发，scheduler由IOManager创建和释放
+    RequestScheduler* scheduler_;
+
+     // task thread pool为了将qemu线程与curve线程隔离
+    curve::common::TaskThreadPool<bthread::Mutex, bthread::ConditionVariable>
+        taskPool_;
+    
+    // 限流
+    std::unique_ptr<common::Throttle> throttle_;
+    
+}
+```
+```
+class MetaCache {
+    // sender发送数据的时候需要知道对应的leader然后发送给对应的chunkserver
+    GetLeader()
+    // 更新某个copyset的leader信息
+    UpdateLeader()
+    // 更新copyset数据信息，包含serverlist
+    UpdateCopysetInfo()
+    // 通过chunk id更新chunkid信息
+    UpdateChunkInfoByID()
+    // 获取当前copyset的server list信息
+    GetServerList()
+    // 从mds更新copyset复制组信息
+    UpdateCopysetInfoFromMDS()
+    // 更新copyset的leader信息
+    UpdateLeaderInternal()
+    
+    
+    
+    
+ private:
+    // chunkindex到chunkidinfo的映射表
+    ChunkIndexInfoMap chunkindex2idMap_;
+    
+    // logicalpoolid和copysetid到copysetinfo的映射表
+     CopysetInfoMap lpcsid2CopsetInfoMap_;
+
+    // chunkid到chunkidinfo的映射表
+    ChunkInfoMap chunkid2chunkInfoMap_;
+    
+    // chunkserverid到copyset的映射
+    std::unordered_map<ChunkServerID, std::set<CopysetIDInfo>>
+        chunkserverCopysetIDMap_;
+    
+    
+    // 当前文件信息
+    FInfo fileInfo_;
+    
+    // 当前文件对应的已经分配的所有FileSegment
+    std::unordered_map<SegmentIndex, FileSegment> segments_;
+}
+
+
+class FileSegment {
+ private:
+    const SegmentIndex segmentIndex_;
+    const uint32_t segmentSize_;
+    
+    // 这里的chunks好像再代码里没有用到
+    // 该sgement对应的所有chunk信息
+    std::unordered_map<ChunkIndex, ChunkIDInfo> chunks_;
+}
+
+
+ using CopysetInfoMap =
+        std::unordered_map<LogicPoolCopysetID, CopysetInfo<ChunkServerID>>;
+
+CopysetInfo {
+    // 当前copyset的节点信息
+    std::vector<CopysetPeerInfo<T>> csinfos_;
+    
+    // 当前copyset的id信息
+    CopysetID cpid_ = 0;
+    LogicPoolID lpid_ = 0;
+}
+
+```
+
+###### file_layout(segment)
+
+```
+// 主要是在函数Splitor::GetOrAllocateSegment中起作用
+// 把从服务端返回来的相关信息保存在该数据结构里；然后再把SegmentInfo类中的相关成员赋值给MetaCache中对应的成员
+
+// 保存每个segment的基本信息
+typedef struct SegmentInfo {
+    uint32_t segmentsize;
+    uint32_t chunksize;
+    uint64_t startoffset;
+    
+    // 该segment对应的所有chunk信息
+    std::vector<ChunkIDInfo> chunkvec;
+    // 保存logicalpool中segment对应的logicalpoolid和copysetid信息
+    // 有了这个关键的key，就可以从lpcsid2CopsetInfoMap_找到对应的CopysetInfo了
+    // 进而就可以找到leader的地址了
+    LogicalPoolCopysetIDInfo lpcpIDInfo;
+} SegmentInfo_t;
+
+// 保存segment对应的logicalpool以及copysetid信息
+typedef struct LogicalPoolCopysetIDInfo {
+    LogicPoolID lpid;
+    std::vector<CopysetID> cpidVec;
+}
+```
+
+###### request
+
+```
+struct RequestContext {
+
+    // chunk的ID信息，sender在发送rpc的时候需要附带其ID信息
+    // 该类里面有copysetid以及LogicPoolID 
+    // 根据这两个参数，可以从lpcsid2CopsetInfoMap_中获得copyset的chunk server节点信息
+    ChunkIDInfo         idinfo_;
+    
+     // 用户IO被拆分之后，其小IO有自己的offset和length
+    off_t               offset_ = 0;
+    OpType              optype_ = OpType::UNKNOWN;
+    size_t              rawlength_ = 0;
+    
+    // read data of current request
+    butil::IOBuf readData_;
+
+    // write data of current request
+    butil::IOBuf writeData_;
+    
+     // 因为RPC都是异步发送，因此在一个Request结束时，RPC回调调用当前的done
+    // 来告知当前的request结束了
+    RequestClosure*     done_ = nullptr;
+    
+}
+
+typedef struct ChunkIDInfo {
+    ChunkID cid_ = 0;
+    CopysetID cpid_ = 0;
+    LogicPoolID lpid_ = 0;
+}
+```
+#### 函数
+
+- 把请求丢入调度队列
+```
+IOTracker::DoWrite
+ IO2ChunkRequests # 拆分
+   SplitForNormal
+    AssignInternal
+      # 是否需要为该文件分配segment及空间
+      NeedGetOrAllocateSegment
+        GetOrAllocateSegment
+          mdsClient->GetOrAllocateSegment
+          # logicalpoolid和copysetid到copysetinfo的映射表
+          UpdateCopysetInfo(更新lpcsid2CopsetInfoMap_）
+      Splitor::SingleChunkIO2ChunkRequests // 拆分io丢到RequestContext队列
+ 
+ # 把所有的RequestContext丢到调度队列
+ scheduler_->ScheduleRequest(reqlist_);
+```
+
+- 工作队列处理请求
+
+
+```
+ RequestScheduler::Process
+ -> RequestScheduler::ProcessAligned
+   --> CopysetClient::WriteChunk
+     --> DoRPCTask
+       --> FetchLeader
+       --> senderManager_->GetOrCreateSender()
+ 
+bool CopysetClient::FetchLeader(LogicPoolID lpid, CopysetID cpid,
+    ChunkServerID* leaderid, butil::EndPoint* leaderaddr) {
+    // 1. 先去当前metacache中拉取leader信息
+    if (0 == metaCache_->GetLeader(lpid, cpid, leaderid,
+        leaderaddr, false, fileMetric_)) {
+        return true;
+    }
+    
+     // 2. 如果metacache中leader信息拉取失败，就发送RPC请求获取新leader信息
+}
+
+int MetaCache::GetLeader(LogicPoolID logicPoolId,
+                         CopysetID copysetId,
+                         ChunkServerID* serverId,
+                         EndPoint* serverAddr,
+                         bool refresh,
+                         FileMetric* fm) {
+                         
+    // 通过logicPoolId和copysetId获得key
+    const auto key = CalcLogicPoolCopysetID(logicPoolId, copysetId);
+    // 从CopysetInfoMap中找到对应的CopysetInfo
+    auto iter = lpcsid2CopsetInfoMap_.find(key);
+    // 得到CopysetInfo
+    // CopysetInfo中包含copyset的基本信息，包含peer信息、leader信息、appliedindex信息
+    targetInfo = iter->second;
+    
+    // 从CopysetInfo获得leader地址
+    return targetInfo.GetLeaderInfo(serverId, serverAddr)
+}
+```
+
+### server
+
+#### 数据结构
+
+##### 主数据结构
+```
+class ChunkServer {
+ public:
+    // 初始化Chunkserve各子模块
+    int Run(int argc, char** argv);
+
+private:
+    // copysetNodeManager_ 管理chunkserver上所有copysetNode
+    CopysetNodeManager* copysetNodeManager_;
+
+    // cloneManager_ 管理克隆任务
+    CloneManager cloneManager_;
+
+    // scan copyset manager
+    ScanManager scanManager_;
+
+    // heartbeat_ 负责向mds定期发送心跳，并下发心跳中任务
+    Heartbeat heartbeat_;
+
+    // trash_ 定期回收垃圾站中的物理空间
+    std::shared_ptr<Trash> trash_;
+}
+
+```
+##### brpc服务
+
+```
+// io服务
+class ChunkServiceImpl : public ChunkService {
+ public:
+  void DeleteChunk();
+  void ReadChunk();
+  void WriteChunk();
+
+private:
+    CopysetNodeManager  *copysetNodeManager_;
+    std::shared_ptr<InflightThrottle> inflightThrottle_;
+    uint32_t            maxChunkSize_;
+}
+
+// 复制组管理的Rpc服务
+class CopysetServiceImpl : public CopysetService {
+public:
+    void CreateCopysetNode()
+    void DeleteBrokenCopyset()
+    void GetCopysetStatus()
+ private:
+    // 复制组管理者
+    CopysetNodeManager* copysetNodeManager_;
+}
+
+// This is a service for braft configuration changes.
+class BRaftCliServiceImpl2 : public CliService2 {
+    void AddPeer(
+    void RemovePeer()
+    void ChangePeers()
+    void GetLeader()
+}
+
+// 其他rpc服务
+```
+
+##### io服务
+
+```
+class ChunkOpRequest {
+ public:
+   
+    // 处理request，实际上是Propose给相应的copyset
+    virtual void Process();
+    
+    // 以下两个函数是纯虚函数，在子类中实现
+    // request正常情况从内存中获取上下文on apply逻辑
+    virtual void OnApply() = 0;
+    virtual void OnApplyFromLog() = 0;
+                         
+ protected:
+    // chunk持久化接口
+    std::shared_ptr<CSDataStore> datastore_;
+    // 复制组
+    std::shared_ptr<CopysetNode> node_;
+    // rpc controller
+    brpc::Controller *cntl_;
+    // rpc 请求
+    const ChunkRequest *request_;
+    // rpc 返回
+    ChunkResponse *response_;
+    // rpc done closure
+    ::google::protobuf::Closure *done_;
+}
+
+// 以下子类实现基类中的两个纯虚函数
+class WriteChunkRequest : public ChunkOpRequest {
+     void OnApply();
+     void OnApplyFromLog();
+}
+class DeleteChunkRequest : public ChunkOpRequest {}
+class ReadChunkRequest : public ChunkOpRequest {}
+```
+
+##### copyset
+```
+// 也是单例模式类对象
+class CopysetNodeManager : public curve::common::Uncopyable {
+ public:
+
+    // 单例，仅仅在 c++11或者更高版本下正确
+    static CopysetNodeManager &GetInstance() {
+        static CopysetNodeManager instance;
+        return instance;
+    }
+    
+    int Init(const CopysetNodeOptions &copysetNodeOptions);
+    int Run();
+    int Fini();
+    
+    // 加载目录下的所有copyset
+    int ReloadCopysets();
+
+    /**
+     * 创建copyset node，两种情况需要创建copyset node
+     *  1.集群初始化，创建copyset
+     *  2.恢复的时候add peer
+     */
+    bool CreateCopysetNode();
+    
+     /**
+     * 判断指定的copyset是否存在
+     * @param logicPoolId:逻辑池子id
+     * @param copysetId:复制组id
+     */
+    bool IsExist(const LogicPoolID &logicPoolId, const CopysetID &copysetId);
+    // 获取指定的copyset
+    virtual CopysetNodePtr GetCopysetNode(const LogicPoolID &logicPoolId, const CopysetID &copysetId);
+
+    private:
+    using CopysetNodeMap = std::unordered_map<GroupId,std::shared_ptr<CopysetNode>>;
+    // 复制组map
+    CopysetNodeMap copysetNodeMap_;
+    
+    // 控制copyset并发启动的数量
+    std::shared_ptr<TaskThreadPool<>> copysetLoader_;
+ 
+    // 表示copyset node manager当前是否已经完成加载
+    Atomic<bool> loadFinished_;
+}
+```
+
+
+```
+# 一个Copyset Node就是一个复制组的副本
+class CopysetNode : public braft::StateMachine {
+ public:
+   // 初始化copyset node配置
+    virtual int Init(const CopysetNodeOptions &options);
+    // Raft Node init，使得Raft Node运行起来
+    virtual int Run();
+    
+    // 返回当前副本是否在leader任期
+    virtual bool IsLeaderTerm();
+    // 返回leader id
+    virtual PeerId GetLeaderId();
+   
+    // 复制组添加/删除/变更成员
+    butil::Status AddPeer(const Peer& peer);
+    butil::Status RemovePeer(const Peer& peer);
+    butil::Status ChangePeer(const std::vector<Peer>& newPeers);
+    
+ /**
+     * 下面的接口都是继承StateMachine实现的接口
+     */
+ public:
+    /**
+     * op log apply的时候回调函数
+     * @param iter:可以batch的访问已经commit的log entries
+     */
+    void on_apply(::braft::Iterator &iter) override;
+      /**
+     * Follower或者Candidate发现新的leader后调用
+     * @param ctx:leader变更上下，可以获取new leader和start following的原因
+     */
+    void on_start_following(const ::braft::LeaderChangeContext &ctx) override;
+    ......
+    
+private:
+    // 逻辑池 id
+    LogicPoolID logicPoolId_;
+    // 复制组 id
+    CopysetID copysetId_;
+    
+    // CopysetNode对应的braft Node
+    std::shared_ptr<RaftNode> raftNode_;
+    
+    // chunk file的绝对目录
+    std::string chunkDataApath_;
+    // chunk file的相对目录
+    std::string chunkDataRpath_;
+    // copyset绝对路径
+    std::string copysetDirPath_;
+    // 文件系统适配器
+    std::shared_ptr<LocalFileSystem> fs_;
+    // Chunk持久化操作接口
+    std::shared_ptr<CSDataStore> dataStore_;
+    
+    // 并发模块
+    ConcurrentApplyModule *concurrentapply_;
+}
+```
+
+#### 函数
+
+##### 启动
+
+```
+// chunkserver_main.cpp
+int main(int argc, char* argv[]) {
+    ::curve::chunkserver::ChunkServer chunkserver;
+     // 初始化Chunkserve各子模块
+    chunkserver.Run(argc, argv);
+}
+
+int ChunkServer::Run(int argc, char** argv) {
+
+    // ============================初始化各模块==========================//
+     
+    // 初始化并发持久模块
+    ConcurrentApplyModule concurrentapply;
+    concurrentapply.Init(concurrentApplyOptions);
+
+    // 初始化本地文件系统
+    std::shared_ptr<LocalFileSystem> fs(
+        LocalFsFactory::CreateFs(FileSystemType::EXT4, ""));
+    fs->Init(lfsOption);
+    
+    // 初始化chunk文件池
+    std::shared_ptr<FilePool> chunkfilePool =
+            std::make_shared<FilePool>(fs);
+    chunkfilePool->Initialize(chunkFilePoolOptions);
+    
+    // Init Wal file pool
+    // 远端拷贝管理模块选项
+    // 克隆管理模块初始化
+    // 初始化注册模块
+    // trash模块初始化
+    
+    // 初始化复制组管理模块
+    // 先把前面已经初始化好的各个模块赋值给copysetNodeOptions
+    CopysetNodeOptions copysetNodeOptions;
+    InitCopysetNodeOptions(&conf, &copysetNodeOptions);
+    copysetNodeOptions.concurrentapply = &concurrentapply;
+    copysetNodeOptions.chunkFilePool = chunkfilePool;
+    copysetNodeOptions.walFilePool = walFilePool;
+    copysetNodeOptions.localFileSystem = fs;
+    copysetNodeOptions.trash = trash_;
+    
+    copysetNodeManager_ = &CopysetNodeManager::GetInstance();
+    copysetNodeManager_->Init(copysetNodeOptions);
+    
+    // init scan model
+    // 心跳模块初始化
+    
+    // ========================添加rpc服务===============================//
+    
+    // copyset service
+    CopysetServiceImpl copysetService(copysetNodeManager_);
+    server.AddService(&copysetService);
+    
+    // chunk service
+    ChunkServiceOptions chunkServiceOptions;
+    chunkServiceOptions.copysetNodeManager = copysetNodeManager_;
+    chunkServiceOptions.cloneManager = &cloneManager_;
+    ChunkServiceImpl chunkService(chunkServiceOptions);
+    server.AddService(&chunkService)
+    
+    // chunkserver service
+    ChunkServerServiceImpl chunkserverService(copysetNodeManager_);
+    server.AddService(&chunkserverService);
+    
+    // braftclient service
+    BRaftCliServiceImpl2 braftCliService2;
+    server.AddService(&braftCliService2)
+
+    // scan copyset service
+    ScanServiceImpl scanCopysetService(&scanManager_);
+    server.AddService(&scanCopysetServiceE);
+    
+    // 启动rpc service
+    server.Start(endPoint, NULL);
+    
+    // =======================启动各模块==================================//
+    
+    /**
+     * 将模块启动放到rpc 服务启动后面，主要是为了解决内存增长的问题
+     * 控制并发恢复的copyset数量，copyset恢复需要依赖rpc服务先启动
+    */
+    LOG_IF(FATAL, trash_->Run() != 0)
+        << "Failed to start trash.";
+    LOG_IF(FATAL, cloneManager_.Run() != 0)
+        << "Failed to start clone manager.";
+    LOG_IF(FATAL, heartbeat_.Run() != 0)
+        << "Failed to start heartbeat manager.";
+    LOG_IF(FATAL, copysetNodeManager_->Run() != 0)
+        << "Failed to start CopysetNodeManager.";
+    LOG_IF(FATAL, scanManager_.Run() != 0)
+        << "Failed to start scan manager.";
+    LOG_IF(FATAL, !chunkfilePool->StartCleaning())
+        << "Failed to start file pool clean worker.";
+}
+```
+
+```
+int CopysetNodeManager::Run() {
+    // 启动线程池
+    if (copysetLoader_ != nullptr) {
+        ret = copysetLoader_->Start(
+            copysetNodeOptions_.loadConcurrency);
+    }
+
+    // 启动加载已有的copyset
+    ret = ReloadCopysets();
+    return ret;
+}
+```
+##### io服务
+
+```
+// brpc服务端
+void ChunkServiceImpl::WriteChunk(RpcController *controller,
+                                  const ChunkRequest *request,
+                                  ChunkResponse *response,
+                                  Closure *done) {
+                                      
+    ChunkServiceClosure* closure =
+        new (std::nothrow) ChunkServiceClosure(inflightThrottle_,
+                                               request,
+                                               response,
+                                               done);     
+    brpc::ClosureGuard doneGuard(closure);
+    
+    // 达到限流
+    if (inflightThrottle_->IsOverLoad()) {
+        response->set_status(CHUNK_OP_STATUS::CHUNK_OP_STATUS_OVERLOAD);
+        return;
+    }
+    
+    brpc::Controller *cntl = dynamic_cast<brpc::Controller *>(controller);
+    
+     // 判断copyset是否存在
+    auto nodePtr = copysetNodeManager_->GetCopysetNode(request->logicpoolid(),request->copysetid());
+    if (nullptr == nodePtr) {
+        response->set_status(CHUNK_OP_STATUS::CHUNK_OP_STATUS_COPYSET_NOTEXIST);
+        return;
+    }
+    
+    std::shared_ptr<WriteChunkRequest>
+        req = std::make_shared<WriteChunkRequest>(nodePtr,
+                                                  controller,
+                                                  request,
+                                                  response,
+                                         doneGuard.release());
+    req->Process();
+}
+
+void ChunkOpRequest::Process() {
+    brpc::ClosureGuard doneGuard(done_);
+    /**
+     * 如果propose成功，说明request成功交给了raft处理，
+     * 那么done_就不能被调用，只有propose失败了才需要提前返回
+     */
+    if (0 == Propose(request_, cntl_ ? &cntl_->request_attachment() :
+                     nullptr)) {
+        doneGuard.release();
+    }
+}
+
+int ChunkOpRequest::Propose(const ChunkRequest *request,
+                            const butil::IOBuf *data) {
+    // 检查任期和自己是不是Leader
+    if (!node_->IsLeaderTerm()) {
+        RedirectChunkRequest();
+        return -1;
+    }
+    // 打包op request为task
+    braft::Task task;
+    butil::IOBuf log;
+    if (0 != Encode(request, data, &log)) {
+        response_->set_status(CHUNK_OP_STATUS::CHUNK_OP_STATUS_FAILURE_UNKNOWN);
+        return -1;
+    }
+    task.data = &log;
+    task.done = new ChunkClosure(shared_from_this());
+    /**
+     * 由于apply是异步的，有可能某个节点在term1是leader，apply了一条log，
+     * 但是中间发生了主从切换，在很短的时间内这个节点又变为term3的leader，
+     * 之前apply的日志才开始进行处理，这种情况下要实现严格意义上的复制状态
+     * 机，需要解决这种ABA问题，可以在apply的时候设置leader当时的term
+     */
+    task.expected_term = node_->LeaderTerm();
+
+    node_->Propose(task);
+
+    return 0;
+}
+
+void CopysetNode::Propose(const braft::Task &task) {
+    raftNode_->apply(task);
+}
+
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## 2.5. 创建卷快照流程  --- 胡遥
 
 ## 2.6. 数据节点扩容流程
