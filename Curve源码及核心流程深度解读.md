@@ -2024,9 +2024,23 @@ NEBD服务会引入一定的性能开销（IO时延会升高，CPU利用率会�
 
 关于NEBD服务设计可以参考：[NEBD服务设计](https://github.com/opencurve/curve/blob/master/docs/cn/nebd.md)
 
-## 2.2. 创建卷 --- 程义
+## 2.2. 创建卷
 ### 创建空卷 
+libcurve_file 使用 mdsclient 向 mds 发起创建空卷的rpc CreateFile 请求。
+
+mds 的 namspace service 对 CreateFile 请求进行处理。
+首先检查路径的合法性，然后检查权限，然后使用 CurveFS.CreateFile 创建文件，并根据返回的状态码设置response。
+
+CurveFS.CreateFile：
+1. 检查filetype是否允许创建；
+2. 检查参数的合法性；
+3. 检查路径的合法性；
+4. 要创建的file是否存在
+5. 将要创建的file，使用存储管理 storage(NameServerStorage)进行保存。
+
 ### 创建clone卷
+与创建空卷类似，不再赘述。
+
 ## 2.3 IO流程  --- 吴宏松
 ### client
 #### 关键数据结构
