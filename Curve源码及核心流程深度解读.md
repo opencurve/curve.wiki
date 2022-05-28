@@ -3109,7 +3109,32 @@ curvefs/src/metaserver/metaserver_service.cpp:MetaServerServiceImpl::CreateParti
 
 
 
-## 3.3. 删除文件系统 --- 程义
+## 3.3. 删除文件系统
+### 3.3.1 mds
+与创建文件系统类似，主要涉及 mds 和 metaserver 两个组件。如果要删除某一个文件系统，需要通过 rpc DeleteFs(DeleteFsRequest) returns (DeleteFsResponse)。将要删除
+的文件系统名发送给mds。
+```proto
+message DeleteFsRequest {
+    required string fsName = 1;
+}
+
+message DeleteFsResponse {
+    required FSStatusCode statusCode = 1;
+}
+
+rpc DeleteFs(DeleteFsRequest) returns (DeleteFsResponse);
+```
+mds 收到删除文件系统的请求后，调用文件系统的管理模块（FsManager）删除对应的fs，并根据结果设置response的状态码返回。
+
+### 3.3.2 FsManager
+FsManager会从 fs 的存储模块 FsStorage 中获取 fs 的信息，以此来检查 fs 是否存在，并根据 fs 的信息来检查 fs 能否删除 fs （是否存在挂载点等等）。如果可以删除fs 会将fs的状态标记为deleting，并重命名fs名字（fsname+"_deleting_"+fsid+时间），然后返回删除成功。不可删除返回原因。
+
+会有后台删除服务进程（backEndThread_管理）进行扫描，清理要删除的fs。
+
+### 3.3.3 后台删除服务
+隶属于FsManager。
+会对 FsStorage 进行扫描，从 FsStorage 删除状态的 fs 信息，并调用 DeletePartiton(std::string fsName, const PartitionInfo& partition) 来清理要删除fs名下的所有partition。
+
 ## 3.4. 创建inode --- 程义 
 
 ## 3.5. 写IO流程
