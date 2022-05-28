@@ -3148,7 +3148,41 @@ void FsManager::BackEndFunc() {
 }
 ```
 
-## 3.4. 创建inode --- 程义 
+## 3.4. 创建inode
+一般是由 client的发起 创建inode的rpc请求，然后 metaserver 响应并处理应该请求，并返回创建结果。
+相关内容可参考文档：
+docs/cn/curvefs-client-design.md#L50
+
+### 3.4.1 rpc 请求
+
+```
+message CreateInodeRequest {
+    required uint32 poolId = 1;
+    required uint32 copysetId = 2;
+    required uint32 partitionId = 3;
+    required uint32 fsId = 4;
+    required uint64 length = 5;
+    required uint32 uid = 6;
+    required uint32 gid = 7;
+    required uint32 mode = 8;
+    required FsFileType type = 9;
+    required uint64 parent = 10;
+    optional uint64 rdev = 11;
+    optional string symlink = 12;   // TYPE_SYM_LINK only
+}
+
+message CreateInodeResponse {
+    required MetaStatusCode statusCode = 1;
+    optional Inode inode = 2;
+    optional uint64 appliedIndex = 3;
+}
+rpc CreateInode(CreateInodeRequest) returns (CreateInodeResponse);
+```
+metaserver 收到创建 inode 请求后创建createrInode的流程（MetaOperator）并执行。
+createInde的流程调用inode的管理者InodeManager创建inode的函数，然后检查创建的结果，创建成功后设置inode的AppliedIndex的参数，并创建该inode的metric。
+
+### 3.4.2 InodeManager
+根据参数创建inode，然后从Inode的存储模块中插入对应的inode。并根据插入的的状态码返回创建的结果.
 
 ## 3.5. 写IO流程
 ### S3存储引擎
