@@ -3110,7 +3110,8 @@ curvefs/src/metaserver/metaserver_service.cpp:MetaServerServiceImpl::CreateParti
 
 
 ## 3.3. 删除文件系统
-### 3.3.1 mds
+### 3.3.1 [mds](https://github.com/opencurve/curve/blob/3eecf0fb33791843c18ffc97c386d0505f39c538/curvefs/src/mds/mds_service.cpp#L247)
+
 与创建文件系统类似，主要涉及 mds 和 metaserver 两个组件。如果要删除某一个文件系统，需要通过 rpc DeleteFs(DeleteFsRequest) returns (DeleteFsResponse)。将要删除
 的文件系统名发送给mds。
 ```proto
@@ -3126,7 +3127,7 @@ rpc DeleteFs(DeleteFsRequest) returns (DeleteFsResponse);
 ```
 mds 收到删除文件系统的请求后，调用文件系统的管理模块（FsManager）删除对应的fs，并根据结果设置response的状态码返回。
 
-### 3.3.2 FsManager
+### 3.3.2 [FsManager](https://github.com/opencurve/curve/blob/master/curvefs/src/mds/fs_manager.cpp)
 FsManager会从 fs 的存储模块 FsStorage 中获取 fs 的信息，以此来检查 fs 是否存在，并根据 fs 的信息来检查 fs 能否删除 fs （是否存在挂载点等等）。如果可以删除fs 会将fs的状态标记为deleting，并重命名fs名字（fsname+"_deleting_"+fsid+时间），然后返回删除成功。不可删除返回原因。
 
 会有后台删除服务进程（backEndThread_管理）进行扫描，清理要删除的fs。
@@ -3134,6 +3135,18 @@ FsManager会从 fs 的存储模块 FsStorage 中获取 fs 的信息，以此来�
 ### 3.3.3 后台删除服务
 隶属于FsManager。
 会对 FsStorage 进行扫描，从 FsStorage 删除状态的 fs 信息，并调用 DeletePartiton(std::string fsName, const PartitionInfo& partition) 来清理要删除fs名下的所有partition。
+```
+void FsManager::BackEndFunc() {
+    while (sleeper_.wait_for(
+        std::chrono::seconds(option_.backEndThreadRunInterSec))) {
+        std::vector<FsInfoWrapper> wrapperVec;
+        fsStorage_->GetAll(&wrapperVec);
+        for (const FsInfoWrapper& wrapper : wrapperVec) {
+            ScanFs(wrapper); // 扫描并删除
+        }
+    }
+}
+```
 
 ## 3.4. 创建inode --- 程义 
 
