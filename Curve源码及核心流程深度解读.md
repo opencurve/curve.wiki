@@ -2901,7 +2901,518 @@ void CopysetNode::Propose(const braft::Task &task) {
 ```
 
 ## 2.5. 创建卷快照流程  --- 胡遥
+### 数据结构
+```
+class SnapshotTaskInfo : public TaskInfo {
+ public:
+     /**
+      * @brief 构造函数
+      *
+      * @param snapInfo 快照信息
+      */
+    explicit SnapshotTaskInfo(const SnapshotInfo &snapInfo,
+        std::shared_ptr<SnapshotInfoMetric> metric)
+        : TaskInfo(),
+          snapshotInfo_(snapInfo),
+          metric_(metric) {}
 
+    /**
+     * @brief 获取快照信息
+     *
+     * @return 快照信息
+     */
+    SnapshotInfo& GetSnapshotInfo() {
+        return snapshotInfo_;
+    }
+
+    /**
+     * @brief 获取快照uuid
+     *
+     * @return 快照uuid
+     */
+    UUID GetUuid() const {
+        return snapshotInfo_.GetUuid();
+    }
+
+    /**
+     * @brief 获取文件名
+     *
+     * @return 文件名
+     */
+    std::string GetFileName() const {
+        return snapshotInfo_.GetFileName();
+    }
+
+    void UpdateMetric() {
+        metric_->Update(this);
+    }
+
+ private:
+    // 快照信息
+    SnapshotInfo snapshotInfo_;
+    // metric 信息
+    std::shared_ptr<SnapshotInfoMetric> metric_;
+};
+
+
+/**
+ * @brief 创建快照任务
+ */
+class SnapshotCreateTask : public SnapshotTask {
+ public:
+     /**
+      * @brief 构造函数
+      *
+      * @param taskId 快照任务id
+      * @param taskInfo 快照任务信息
+      * @param core 快照核心逻辑对象
+      */
+    SnapshotCreateTask(const TaskIdType &taskId,
+        std::shared_ptr<SnapshotTaskInfo> taskInfo,
+        std::shared_ptr<SnapshotCore> core)
+        : SnapshotTask(taskId, taskInfo, core) {}
+
+    /**
+     * @brief 快照执行函数
+     */
+    void Run() override {
+        core_->HandleCreateSnapshotTask(taskInfo_);
+    }
+};
+
+
+class ChunkIndexData {
+ public:
+    ChunkIndexData() {}
+    /**
+     * 索引chunk数据序列化（使用protobuf实现）
+     * @param 保存序列化后数据的指针
+     * @return: true 序列化成功/ false 序列化失败
+     */
+    bool Serialize(std::string *data) const;
+
+    /**
+     * 反序列化索引chunk的数据到map中
+     * @param 索引chunk存储的数据
+     * @return: true 反序列化成功/ false 反序列化失败
+     */
+    bool Unserialize(const std::string &data);
+
+    void PutChunkDataName(const ChunkDataName &name) {
+        chunkMap_.emplace(name.chunkIndex_, name.chunkSeqNum_);
+    }
+
+    bool GetChunkDataName(ChunkIndexType index, ChunkDataName* nameOut) const;
+
+    bool IsExistChunkDataName(const ChunkDataName &name) const;
+
+    std::vector<ChunkIndexType> GetAllChunkIndex() const;
+
+    void SetFileName(const std::string &fileName) {
+        fileName_ = fileName;
+    }
+
+    std::string GetFileName() {
+        return fileName_;
+    }
+
+ private:
+    // 文件名
+    std::string fileName_;
+    // 快照文件索引信息map
+    std::map<ChunkIndexType, SnapshotSeqType> chunkMap_;
+};
+
+
+```
+
+#### 代码流程
+![curvebs_create_snapshot.png](https://raw.githubusercontent.com/opencurve/curve/master/docs/images/curvebs_create_snapshot.png)
+1.用户发起快照，生成快照任务，并持久化到etcd中，后台开始执行快照任务。
+SnapshotCloneServiceImpl::default_method->
+napshotCloneServiceImpl::HandleCreateSnapshotAction->
+SnapshotServiceManager::CreateSnapshot
+```c++
+int SnapshotServiceManager::CreateSnapshot(const std::string &file,
+    const std::string &user,
+    const std::string &snapshotName,
+    UUID *uuid) {
+    SnapshotInfo snapInfo;
+    // 前置检查，是否满足创建快照的条件，同时将pengding状态快照任务进行持久化
+    int ret = core_->CreateSnapshotPre(file, user, snapshotName, &snapInfo);
+    if (ret < 0) {
+        if (kErrCodeTaskExist == ret) {
+            // 任务已存在的情况下返回成功，使接口幂等
+            *uuid = snapInfo.GetUuid();
+            return kErrCodeSuccess;
+        }
+        LOG(ERROR) << "CreateSnapshotPre error, "
+                   << " ret ="
+                   << ret
+                   << ", file = "
+                   << file
+                   << ", snapshotName = "
+                   << snapshotName
+                   << ", uuid = "
+                   << snapInfo.GetUuid();
+        return ret;
+    }
+    *uuid = snapInfo.GetUuid();
+
+    auto snapInfoMetric = std::make_shared<SnapshotInfoMetric>(*uuid);
+    std::shared_ptr<SnapshotTaskInfo> taskInfo =
+        std::make_shared<SnapshotTaskInfo>(snapInfo, snapInfoMetric);
+    taskInfo->UpdateMetric();
+    // 构建task任务并加入到队列中
+    std::shared_ptr<SnapshotCreateTask> task =
+        std::make_shared<SnapshotCreateTask>(
+            snapInfo.GetUuid(), taskInfo, core_);
+    ret = taskMgr_->PushTask(task);
+    if (ret < 0) {
+        LOG(ERROR) << "Push Task error, "
+                   << " ret = "
+                   << ret;
+        return ret;
+    }
+    return kErrCodeSuccess;
+}
+```
+2.后台执行快照任务，调用SnapshotCoreImpl::HandleCreateSnapshotTask函数。
+这里分几个步骤进行：
+- 发送创建快照请求给mds
+- 构建本次快照的chunkIndexData
+- 构建构建该文件所有的快照数据映射表
+- 转存快照数据到s3上
+- 删除快照数据
+- 更新快照状态为done
+```c++
+/**
+ * @brief 异步执行创建快照任务并更新任务进度
+ *
+ * 快照进度规划如下:
+ *
+ *  |CreateSnapshotOnCurvefs| BuildChunkIndexData | BuildSnapshotMap | TransferSnapshotData | UpdateSnapshot | //NOLINT
+ *  | 5%                    | 6%                  | 10%              | 10%~99%              | 100%           | //NOLINT
+ *
+ *
+ *  异步执行期间发生error与cancel情况说明：
+ *  1. 发生error将导致整个异步任务直接中断，并且不做任何清理动作:
+ *  发生error时，一般系统存在异常，清理动作很可能不能完成，
+ *  因此，不进行任何清理，只置状态，待人工干预排除异常之后，
+ *  使用DeleteSnapshot功能去手动删除error状态的快照。
+ *  2. 发生cancel时则以创建功能相反的顺序依次进行清理动作，
+ *  若清理过程发生error,则立即中断，之后同error过程。
+ *
+ * @param task 快照任务
+ */
+void SnapshotCoreImpl::HandleCreateSnapshotTask(
+    std::shared_ptr<SnapshotTaskInfo> task) {
+    std::string fileName = task->GetFileName();
+
+    // 如果当前有失败的快照，需先清理失败的快照，否则快照会再次失败
+    int ret = ClearErrorSnapBeforeCreateSnapshot(task);
+    if (ret < 0) {
+        HandleCreateSnapshotError(task);
+        return;
+    }
+
+    // 为支持任务重启，这里有三种情况需要处理
+    // 1. 没打过快照, 没有seqNum且curve上没有快照
+    // 2. 打过快照, 有seqNum且curve上有快照
+    // 3. 打过快照并已经转储完删除快照, 有seqNum但curve上没有快照
+
+    SnapshotInfo *info = &(task->GetSnapshotInfo());
+    UUID uuid = task->GetUuid();
+    uint64_t seqNum = info->GetSeqNum();
+    bool existIndexData = false;
+    // 场景1：没打过快照场景，没有indexData
+    if (kUnInitializeSeqNum == seqNum) {
+        ret = CreateSnapshotOnCurvefs(fileName, info, task);
+        if (ret < 0) {
+            LOG(ERROR) << "CreateSnapshotOnCurvefs error, "
+                       << " ret = " << ret
+                       << ", fileName = " << fileName
+                       << ", uuid = " << task->GetUuid();
+            HandleCreateSnapshotError(task);
+            return;
+        }
+        seqNum = info->GetSeqNum();
+        existIndexData = false;
+    } else {
+        FInfo snapInfo;
+        ret = client_->GetSnapshot(fileName,
+            info->GetUser(),
+            seqNum, &snapInfo);
+        // 场景3 直接更新快照status为done    
+        if (-LIBCURVE_ERROR::NOTEXIST == ret) {
+            HandleCreateSnapshotSuccess(task);
+            return;
+        // 场景2 判断当前是否存在该快照的indexData
+        } else if (LIBCURVE_ERROR::OK == ret) {
+            ChunkIndexDataName name(fileName, seqNum);
+            // judge Is Exist indexData
+            existIndexData = dataStore_->ChunkIndexDataExist(name);
+        } else {
+            LOG(ERROR) << "GetSnapShot on curvefs fail, "
+                       << " ret = " << ret
+                       << ", fileName = " << fileName
+                       << ", user = " << info->GetUser()
+                       << ", seqNum = " << seqNum
+                       << ", uuid = " << task->GetUuid();
+            HandleCreateSnapshotError(task);
+            return;
+        }
+    }
+
+    task->SetProgress(kProgressCreateSnapshotOnCurvefsComplete);
+    task->UpdateMetric();
+    if (task->IsCanceled()) {
+        return CancelAfterCreateSnapshotOnCurvefs(task);
+    }
+
+    ChunkIndexData indexData;
+    ChunkIndexDataName name(fileName, seqNum);
+    // the key is segment index
+    std::map<uint64_t, SegmentInfo> segInfos;
+    if (existIndexData) {
+        // 获取indexData
+        ret = dataStore_->GetChunkIndexData(name, &indexData);
+        if (ret < 0) {
+            LOG(ERROR) << "GetChunkIndexData error, "
+                       << " ret = " << ret
+                       << ", fileName = " << fileName
+                       << ", seqNum = " << seqNum
+                       << ", uuid = " << task->GetUuid();
+            HandleCreateSnapshotError(task);
+            return;
+        }
+
+        task->SetProgress(kProgressBuildChunkIndexDataComplete);
+        task->UpdateMetric();
+        // 构建所有的segment信息
+        ret = BuildSegmentInfo(*info, &segInfos);
+        if (ret < 0) {
+            LOG(ERROR) << "BuildSegmentInfo error,"
+                       << " ret = " << ret
+                       << ", uuid = " << task->GetUuid();
+            HandleCreateSnapshotError(task);
+            return;
+        }
+    } else {
+        // 不存在的场景直接构建indexData和segment信息
+        ret = BuildChunkIndexData(*info, &indexData, &segInfos, task);
+        if (ret < 0) {
+            LOG(ERROR) << "BuildChunkIndexData error, "
+                       << " ret = " << ret
+                       << ", uuid = " << task->GetUuid();
+            HandleCreateSnapshotError(task);
+            return;
+        }
+        // 上传indexData到s3
+        ret = dataStore_->PutChunkIndexData(name, indexData);
+        if (ret < 0) {
+            LOG(ERROR) << "PutChunkIndexData error, "
+                       << " ret = " << ret
+                       << ", uuid = " << task->GetUuid();
+            HandleCreateSnapshotError(task);
+            return;
+        }
+
+        task->SetProgress(kProgressBuildChunkIndexDataComplete);
+        task->UpdateMetric();
+    }
+
+    if (task->IsCanceled()) {
+        return CancelAfterCreateChunkIndexData(task);
+    }
+
+    FileSnapMap fileSnapshotMap;
+    // 构建该文件所有的快照数据映射表
+    ret = BuildSnapshotMap(fileName,
+        seqNum,
+        &fileSnapshotMap);
+    if (ret < 0) {
+        LOG(ERROR) << "BuildSnapshotMap error, "
+                   << " fileName = " << task->GetFileName()
+                   << ", seqNum = " << seqNum
+                   << ", uuid = " << task->GetUuid();
+        HandleCreateSnapshotError(task);
+        return;
+    }
+    task->SetProgress(kProgressBuildSnapshotMapComplete);
+    task->UpdateMetric();
+
+    if (existIndexData) {
+        ret = TransferSnapshotData(indexData,
+            *info,
+            segInfos,
+            [this] (const ChunkDataName &chunkDataName) {
+                return dataStore_->ChunkDataExist(chunkDataName);
+            },
+            task);
+    } else {
+        ret = TransferSnapshotData(indexData,
+            *info,
+            segInfos,
+            [&fileSnapshotMap] (const ChunkDataName &chunkDataName) {
+                return fileSnapshotMap.IsExistChunk(chunkDataName);
+            },
+            task);
+    }
+    if (ret < 0) {
+        LOG(ERROR) << "TransferSnapshotData error, "
+                   << " ret = " << ret
+                   << ", uuid = " << task->GetUuid();
+        HandleCreateSnapshotError(task);
+        return;
+    }
+    task->SetProgress(kProgressTransferSnapshotDataComplete);
+    task->UpdateMetric();
+
+    if (task->IsCanceled()) {
+        return CancelAfterTransferSnapshotData(
+            task, indexData, fileSnapshotMap);
+    }
+
+    ret = DeleteSnapshotOnCurvefs(*info);
+    if (ret < 0) {
+        LOG(ERROR) << "DeleteSnapshotOnCurvefs fail"
+                   << ", uuid = " << task->GetUuid();
+        HandleCreateSnapshotError(task);
+        return;
+    }
+
+    LockGuard lockGuard(task->GetLockRef());
+    if (task->IsCanceled()) {
+        return CancelAfterTransferSnapshotData(
+            task, indexData, fileSnapshotMap);
+    }
+    // 更新快照状态为done
+    HandleCreateSnapshotSuccess(task);
+    return;
+}
+```
+转储快照函数TransferSnapshotData
+```
+int SnapshotCoreImpl::TransferSnapshotData(
+    const ChunkIndexData indexData,
+    const SnapshotInfo &info,
+    const std::map<uint64_t, SegmentInfo> &segInfos,
+    const ChunkDataExistFilter &filter,
+    std::shared_ptr<SnapshotTaskInfo> task) {
+    int ret = 0;
+    uint64_t segmentSize = info.GetSegmentSize();
+    uint64_t chunkSize = info.GetChunkSize();
+    uint64_t chunkPerSegment = segmentSize/chunkSize;
+
+    if (0 == chunkSplitSize_ || chunkSize % chunkSplitSize_ != 0) {
+        LOG(ERROR) << "error!, ChunkSize is not align to chunkSplitSize"
+                   << ", uuid = " << task->GetUuid();
+        return kErrCodeChunkSizeNotAligned;
+    }
+    // 通过indexData获取chunkIndex的列表
+    std::vector<ChunkIndexType> chunkIndexVec = indexData.GetAllChunkIndex();
+
+    uint32_t totalProgress = kProgressTransferSnapshotDataComplete -
+        kProgressTransferSnapshotDataStart;
+    uint32_t transferDataNum = chunkIndexVec.size();
+    double progressPerData =
+        static_cast<double>(totalProgress) / transferDataNum;
+    uint32_t index = 0;
+    // 遍历chunkIndex的列表
+    for (auto &chunkIndex : chunkIndexVec) {
+        uint64_t segNum = chunkIndex / chunkPerSegment;
+
+        auto it = segInfos.find(segNum);
+        if (it == segInfos.end()) {
+            LOG(ERROR) << "TransferSnapshotData has encounter an interanl error"
+                       << ": The ChunkIndexData is not match to SegmentInfo!!!"
+                       << " chunkIndex = " << chunkIndex
+                       << ", segNum = " << segNum
+                       << ", uuid = " << task->GetUuid();
+            return kErrCodeInternalError;
+        }
+
+        uint64_t chunkIndexInSegment = chunkIndex % chunkPerSegment;
+        if (chunkIndexInSegment >= it->second.chunkvec.size()) {
+            LOG(ERROR) << "TransferSnapshotData, "
+                       << "chunkIndexInSegment >= "
+                       << "segInfos[segNum].chunkvec.size()"
+                       << ", chunkIndexInSegment = "
+                       << chunkIndexInSegment
+                       << ", size = "
+                       << it->second.chunkvec.size()
+                       << ", uuid = " << task->GetUuid();
+            return kErrCodeInternalError;
+        }
+    }
+
+    auto tracker = std::make_shared<TaskTracker>();
+    for (auto &chunkIndex : chunkIndexVec) {
+        ChunkDataName chunkDataName;
+        indexData.GetChunkDataName(chunkIndex, &chunkDataName);
+        uint64_t segNum = chunkIndex / chunkPerSegment;
+        uint64_t chunkIndexInSegment = chunkIndex % chunkPerSegment;
+
+        auto it = segInfos.find(segNum);
+        if (it != segInfos.end()) {
+            ChunkIDInfo cidInfo =
+                it->second.chunkvec[chunkIndexInSegment];
+            if (!filter(chunkDataName)) {
+                auto taskInfo =
+                    std::make_shared<TransferSnapshotDataChunkTaskInfo>(
+                        chunkDataName, chunkSize, cidInfo, chunkSplitSize_,
+                        clientAsyncMethodRetryTimeSec_,
+                        clientAsyncMethodRetryIntervalMs_,
+                        readChunkSnapshotConcurrency_);
+                UUID taskId = UUIDGenerator().GenerateUUID();
+                // 每个chunk构建一个task任务，后台调用TransferSnapshotDataChunk
+                // 进行单个chunk的转储
+                auto task = new TransferSnapshotDataChunkTask(
+                    taskId,
+                    taskInfo,
+                    client_,
+                    dataStore_);
+                task->SetTracker(tracker);
+                tracker->AddOneTrace();
+                threadPool_->PushTask(task);
+            } else {
+                DLOG(INFO) << "find data object exist, skip chunkDataName = "
+                           << chunkDataName.ToDataChunkKey();
+            }
+        }
+        if (tracker->GetTaskNum() >= snapshotCoreThreadNum_) {
+            tracker->WaitSome(1);
+        }
+        ret = tracker->GetResult();
+        if (ret < 0) {
+            LOG(ERROR) << "TransferSnapshotDataChunk tracker GetResult fail"
+                       << ", ret = " << ret
+                       << ", uuid = " << task->GetUuid();
+            return ret;
+        }
+
+        task->SetProgress(static_cast<uint32_t>(
+                kProgressTransferSnapshotDataStart + index * progressPerData));
+        task->UpdateMetric();
+        index++;
+        if (task->IsCanceled()) {
+            return kErrCodeSuccess;
+        }
+    }
+    // 最后剩余数量不足的任务
+    tracker->Wait();
+    ret = tracker->GetResult();
+    if (ret < 0) {
+        LOG(ERROR) << "TransferSnapshotDataChunk tracker GetResult fail"
+                   << ", ret = " << ret
+                   << ", uuid = " << task->GetUuid();
+        return ret;
+    }
+
+    return kErrCodeSuccess;
+}
+```
 ## 2.6. 数据节点扩容流程
 目前CurveBS还不支持存储池内扩容，如果要扩容集群，可以新增存储池（逻辑池），与Ceph不同的是，CurveBS卷可以跨存储池分配空间，因此原有的存储池容量也可以通过扩容存储池来实现扩容。 
 
