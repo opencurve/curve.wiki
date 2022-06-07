@@ -3027,7 +3027,8 @@ class ChunkIndexData {
 ```
 
 ### 核心代码流程
-![curvebs_create_snapshot.png](https://raw.githubusercontent.com/opencurve/curve/master/docs/images/curvebs_create_snapshot.png)
+![curvebs_create_snapshot.png](https://raw.githubusercontent.com/opencurve/curve/master/docs/images/curvebs_create_snapshot.png)  
+
 1.用户发起快照，生成快照任务，并持久化到etcd中，后台开始执行快照任务。
 SnapshotCloneServiceImpl::default_method->
 napshotCloneServiceImpl::HandleCreateSnapshotAction->
