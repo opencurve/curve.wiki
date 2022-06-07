@@ -64,7 +64,7 @@
 
 
 
-## 1.2. brpc （许超杰） TODO
+## 1.2. brpc （许超杰）
 ### protobuf
 
 **Protocol Buffers**（简称：ProtoBuf）是一种开源跨平台的[序列化](https://zh.m.wikipedia.org/wiki/%E5%BA%8F%E5%88%97%E5%8C%96 "序列化")数据结构的协议。其对于存储资料或在网络上进行通信的程序是很有用的。这个方法包含一个[接口描述语言](https://zh.m.wikipedia.org/wiki/%E6%8E%A5%E5%8F%A3%E6%8F%8F%E8%BF%B0%E8%AF%AD%E8%A8%80 "接口描述语言")，描述一些数据结构，并提供程序工具根据这些描述产生代码，这些代码将用来生成或解析代表这些数据结构的字节流。其官网见:  https://developers.google.com/protocol-buffers
@@ -1999,10 +1999,6 @@ void MetaCache::UpdateChunkInfoByIndex(ChunkIndex cindex,
 ### CurveFS
 暂未提供相关SDK，后续会发布。
 
-## 1.12. 其他关键设计点？  --- 待定
-
-
-
 
 
 
@@ -2041,7 +2037,7 @@ CurveFS.CreateFile：
 ### 创建clone卷
 与创建空卷类似，不再赘述。
 
-## 2.3 IO流程  --- 吴宏松
+## 2.3 IO流程
 ### client
 #### 关键数据结构
 
