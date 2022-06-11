@@ -180,6 +180,31 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
 ### bthread & excution queue
 ### bvar&metric
 ### client端主IO路径
+#### client端发送rpc
+client端发送rpc的方式参考brpc client端文档 https://github.com/xu-chaojie/incubator-brpc/blob/master/docs/en/client.md
+第一步，先需要初始化channel，首先看下Channel::Init函数做了什么，Channel::Init将调用内部的Channel::InitSingle，其作用就是插入一个socket对象到socketmap中如下：
+```
+int Channel::InitSingle(const butil::EndPoint& server_addr_and_port,
+                        const char* raw_server_address,
+                        const ChannelOptions* options) {
+    GlobalInitializeOrDie();  // 进行一些全局初始化工作
+    if (InitChannelOptions(options) != 0) { // 初始化channel options
+        return -1;
+    }
+	... 
+    if (SocketMapInsert(SocketMapKey(server_addr_and_port, sig),
+                        &_server_id, ssl_ctx) != 0) { // 插入一个socket到socketmap
+        LOG(ERROR) << "Fail to insert into SocketMap";
+        return -1;
+    }
+    return 0;
+```
+
+
+
+
+
+
 ### server端主IO路径
 
 ## 1.3 braft（李小翠）
