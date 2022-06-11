@@ -279,6 +279,63 @@ int Socket::ResetFileDescriptor(int fd) {
     return 0;
 ```
 
+接下来，就是开始RPC调用，前面protobuf对rpc支持这一节，讲了rpc调用的入口是Channel::CallMethod函数，如下。CallMethod函数一开始将method、response、done保存到cntl中，然后序列化request到cntl的_request_buf中，并启动rpc超时相关的timer，并设置超时回调函数，最后调用cntl的IssueRPC接口发送RPC。如何是同步rpc，则还需要等待rpc完成，join cid。
+```
+void Channel::CallMethod(const google::protobuf::MethodDescriptor* method,
+                         google::protobuf::RpcController* controller_base,
+                         const google::protobuf::Message* request,
+                         google::protobuf::Message* response,
+                         google::protobuf::Closure* done) {
+    const int64_t start_send_real_us = butil::gettimeofday_us();
+    Controller* cntl = static_cast<Controller*>(controller_base);
+    cntl->OnRPCBegin(start_send_real_us);
+	...
+	const CallId correlation_id = cntl->call_id();   // 获取callid
+    const int rc = bthread_id_lock_and_reset_range(
+                    correlation_id, NULL, 2 + cntl->max_retry());
+	...
+	cntl->_response = response;  // 保存response到cntl中
+    cntl->_done = done;          // 保存done到cntl中
+    cntl->_pack_request = _pack_request;
+    cntl->_method = method;      // 保存method到cntl中
+    cntl->_auth = _options.auth;
+	if (SingleServer()) {            // 默认SingleServer
+        cntl->_single_server_id = _server_id;  // 保存_server_id到cntl中
+        cntl->_remote_side = _server_address;
+    }
+	...
+	_serialize_request(&cntl->_request_buf, cntl, request);  // 序列化request到cntl的_request_buf中
+	...
+    if (cntl->backup_request_ms() >= 0 &&
+        (cntl->backup_request_ms() < cntl->timeout_ms() ||
+         cntl->timeout_ms() < 0)) {
+		...
+        const int rc = bthread_timer_add(
+            &cntl->_timeout_id,
+            butil::microseconds_to_timespec(
+                cntl->backup_request_ms() * 1000L + start_send_real_us),
+            HandleBackupRequest, (void*)correlation_id.value); // 启动BackupRequest timer和注册超时回调函数
+		...
+    } else if (cntl->timeout_ms() >= 0) {
+		...
+        const int rc = bthread_timer_add(
+            &cntl->_timeout_id,
+            butil::microseconds_to_timespec(cntl->_deadline_us),
+            HandleTimeout, (void*)correlation_id.value); // 启动rpc请求timer和注册超时回调函数
+		...
+    } else {
+	    ...
+    }
+
+    cntl->IssueRPC(start_send_real_us);   // 调用cntl发送RPC
+    if (done == NULL) {     // 是同步rpc
+        Join(correlation_id);  // 等待rpc完成
+		...
+        cntl->OnRPCEnd(butil::gettimeofday_us());
+    }
+}
+```
+
 
 
 
