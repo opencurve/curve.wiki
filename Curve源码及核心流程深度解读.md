@@ -194,7 +194,7 @@ int Channel::InitSingle(const butil::EndPoint& server_addr_and_port,
     }
 	... 
     if (SocketMapInsert(SocketMapKey(server_addr_and_port, sig),
-                        &_server_id, ssl_ctx) != 0) { // 插入一个socket到socketmap
+                        &_server_id, ssl_ctx) != 0) { // 插入一个socket到socketmap中，并将该socketid保存到channel的_server_id中
         LOG(ERROR) << "Fail to insert into SocketMap";
         return -1;
     }
@@ -335,7 +335,65 @@ void Channel::CallMethod(const google::protobuf::MethodDescriptor* method,
     }
 }
 ```
+Controller完成对rpc请求的进一步打包，并在对应的socket的write接口完成对请求数据的写出。其中需要注意的是socket的来源，默认使用单连接，其socket id来源于_single_server_id，而该_single_server_id在上文Channel::CallMethod中来源于Channel的_server_id，而这个_server_id又来源于前文中Channel::InitSingle中的`SocketMapInsert(SocketMapKey(server_addr_and_port, sig), &_server_id, ssl_ctx) `这一句，因此，我们可以看到此处最终用来发送的socket，就是在Channel::InitSingle创建的socket对象。
 
+```
+void Controller::IssueRPC(int64_t start_realtime_us) {
+    const CallId cid = current_id();
+	...
+	SocketUniquePtr tmp_sock;
+    if (SingleServer()) { // 默认SingleServer
+	    const int rc = Socket::Address(_single_server_id, &tmp_sock);  // 获取socket
+	    ...
+	    _current_call.peer_id = _single_server_id;
+	} else {
+		...
+	}
+	...
+    if (_connection_type == CONNECTION_TYPE_SINGLE ||
+        _stream_creator != NULL) { // 如果是单连接（默认是长连接）
+        _current_call.sending_sock.reset(tmp_sock.release());  // 设置当前调用的sending_sock
+        _current_call.sending_sock->set_preferred_index(_preferred_index);
+    } else {
+        int rc = 0;
+        if (_connection_type == CONNECTION_TYPE_POOLED) { // 如果是连接池
+            rc = tmp_sock->GetPooledSocket(&_current_call.sending_sock); // 从连接池中获取一个socket, 设置到当前调用的sending_sock
+        } else if (_connection_type == CONNECTION_TYPE_SHORT) { // 如果是短连接
+            rc = tmp_sock->GetShortSocket(&_current_call.sending_sock); // 获取短连接的socket, 设置到当前调用的sending_sock
+        } else {
+		...
+        }
+	    _current_call.sending_sock->set_preferred_index(_preferred_index);
+		...
+	}
+	...
+	butil::IOBuf packet;
+    SocketMessage* user_packet = NULL;
+    _pack_request(&packet, &user_packet, cid.value, _method, this,
+                  _request_buf, using_auth);  // 将_request_buf和相关元数据进一步打包请求到user_packet
+    SocketMessagePtr<> user_packet_guard(user_packet);
+    ...
+    Socket::WriteOptions wopt;
+    wopt.id_wait = cid;
+    wopt.abstime = pabstime;
+    wopt.pipelined_count = _pipelined_count;
+    wopt.with_auth = has_flag(FLAGS_REQUEST_WITH_AUTH);
+    wopt.ignore_eovercrowded = has_flag(FLAGS_IGNORE_EOVERCROWDED);
+    int rc;
+    size_t packet_size = 0;
+    if (user_packet_guard) {
+        if (span) {
+            packet_size = user_packet_guard->EstimatedByteSize();
+        }
+        rc = _current_call.sending_sock->Write(user_packet_guard, &wopt);  // 调用socket的write接口，写出请求数据到socket
+    } else {
+        packet_size = packet.size();
+        rc = _current_call.sending_sock->Write(&packet, &wopt);
+    }
+	...
+	CHECK_EQ(0, bthread_id_unlock(cid));  // 释放对cid的锁定
+}
+```
 
 
 
