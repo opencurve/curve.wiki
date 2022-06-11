@@ -181,7 +181,8 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
 ### bvar&metric
 ### client端主IO路径
 #### client端发送rpc
-client端发送rpc的方式参考brpc client端文档 https://github.com/xu-chaojie/incubator-brpc/blob/master/docs/en/client.md
+client端发送rpc的方式参考brpc client端文档 https://github.com/xu-chaojie/incubator-brpc/blob/master/docs/en/client.md。
+
 第一步，先需要初始化channel，首先看下Channel::Init函数做了什么，Channel::Init将调用内部的Channel::InitSingle，其作用就是插入一个socket对象到socketmap中如下：
 ```
 int Channel::InitSingle(const butil::EndPoint& server_addr_and_port,
@@ -198,6 +199,49 @@ int Channel::InitSingle(const butil::EndPoint& server_addr_and_port,
         return -1;
     }
     return 0;
+```
+
+```
+int SocketMap::Insert(const SocketMapKey& key, SocketId* id,
+                      const std::shared_ptr<SocketSSLContext>& ssl_ctx) {
+    std::unique_lock<butil::Mutex> mu(_mutex);
+    SingleConnection* sc = _map.seek(key);     // 从socketmap中根据key寻找socket
+    if (sc) {   // 如果已存在
+        if (!sc->socket->Failed() ||
+            sc->socket->health_check_interval() > 0/*HC enabled*/) {
+            ++sc->ref_count;     // 增加引用计数
+            *id = sc->socket->id();  // 返回socket id
+            return 0;
+        }
+        ...
+    }
+    SocketId tmp_id;
+    SocketOptions opt;
+    opt.remote_side = key.peer.addr;
+    opt.initial_ssl_ctx = ssl_ctx;
+    if (_options.socket_creator->CreateSocket(opt, &tmp_id) != 0) {  // 创建一个新的socket
+        PLOG(FATAL) << "Fail to create socket to " << key.peer;
+        return -1;
+    }
+    SocketUniquePtr ptr;
+    if (Socket::Address(tmp_id, &ptr) != 0) {
+        LOG(FATAL) << "Fail to address SocketId=" << tmp_id;
+        return -1;
+    }
+    SingleConnection new_sc = { 1, ptr.release(), 0 };
+    _map[key] = new_sc;    // 将新的socket插入socketmap
+    *id = tmp_id;  // 返回新的socketid
+	...
+	return 0;
+```
+
+其中SingleConnection如下，仅仅包含一个socket对象的指针和一个引用计数
+```
+    struct SingleConnection {
+        int ref_count;
+        Socket* socket;
+        int64_t no_ref_us;
+    };
 ```
 
 
