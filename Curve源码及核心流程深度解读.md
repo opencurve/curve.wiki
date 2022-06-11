@@ -407,7 +407,7 @@ int Socket::Write(SocketMessagePtr<>& msg, const WriteOptions* options_in) {
 }
 ```
 Socket::Write函数中对象池中拿取一个WriteRequest对象，然后调用StartWrite接口实际执行写出，StartWrite采用原子的交换的方式，将当前request插入链表中，并根据prev_head是否存在区分当前是否有线程正在写入，如果当前有线程正在写入，则将请求交给当前正在写的线程处理，直接返回0.
-如果当前没有请求正在写，则会调用ConnectIfNot，发起连接，并在ConnectIfNot执行写。ConnectIfNot有3种返回值，如果小于0，则表示连接错误，报错；如果ret == 1, 表示ConnectIfNot发起了连接，并在已经在keepwrite中处理写请求了，直接返回；否则，其余的ret == 0的部分，表示之前已经连接过，则在本线程中原地写出。最后判断当前请求是否写完，以及是否有更多的请求，如何没有写完，则启动KeepWrite线程异步地继续在后台写。 这个过程比较复杂，主要是考虑到了cpu的内存本地性，使得当前请求尽量在本线程中原地写出，减少了cpu cache的同步开销，提高了rpc的性能。
+如果当前没有请求正在写，则会调用ConnectIfNot，发起连接。ConnectIfNot有3种返回值，如果小于0，则表示连接错误，报错；如果ret == 1, 表示ConnectIfNot发起了连接，并将在keepwrite中异步处理写请求，此处直接返回；否则，其余的ret == 0的部分，表示之前已经连接过，则在本线程中原地写出。最后判断当前请求是否写完，以及是否有更多的请求，如何没有写完，则启动KeepWrite线程异步地继续在后台写。 这个过程比较复杂，主要是考虑到了cpu的内存本地性，使得当前请求尽量在本线程中原地写出，减少了cpu cache的同步开销，提高了rpc的性能。
 ```
 int Socket::StartWrite(WriteRequest* req, const WriteOptions& opt) {
     WriteRequest* const prev_head =
@@ -446,7 +446,7 @@ KEEPWRITE_IN_BACKGROUND:
     return 0;
 	...
 ```
-其中，ConnectIfNot如下，可以看到如果是本次连接的请求，则会在KeepWriteIfConnected执行了写请求。
+其中，ConnectIfNot如下，可以看到如果是本次连接的请求，则会在KeepWriteIfConnected的回调中异步执行写请求。
 ```
 int Socket::ConnectIfNot(const timespec* abstime, WriteRequest* req) {
     if (_fd.load(butil::memory_order_consume) >= 0) {
