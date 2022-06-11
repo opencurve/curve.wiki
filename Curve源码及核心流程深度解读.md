@@ -244,6 +244,41 @@ int SocketMap::Insert(const SocketMapKey& key, SocketId* id,
     };
 ```
 
+其中比较重要的是socket的创建过程，会将创建好的socket插入了event_dispatcher中，以等待rpc回复事件的到来，从而触发rpc回复事件回调，这一关键代码如下：
+```
+int Socket::Create(const SocketOptions& options, SocketId* id) {
+    butil::ResourceId<Socket> slot;
+    Socket* const m = butil::get_resource(&slot, Forbidden());  // 从资源池中获取一个socket对象
+    ...
+    m->_on_edge_triggered_events = options.on_edge_triggered_events;  // 赋值该socket的事件触发回调函数
+    ...
+    m->_this_id = MakeSocketId(
+            VersionOfVRef(m->_versioned_ref.fetch_add(
+                    1, butil::memory_order_release)), slot); // 创建socket id
+    ... 
+    m->_ssl_state = (options.initial_ssl_ctx == NULL ? SSL_OFF : SSL_UNKNOWN);  // 默认SSL_OFF
+    ... 
+    if (m->ResetFileDescriptor(options.fd) != 0) { // 将当前socket对象注册到event dispatcher
+       ...
+       return -1;
+    }
+    *id = m->_this_id;
+    return 0;
+```
+```
+int Socket::ResetFileDescriptor(int fd) {
+...
+    if (_on_edge_triggered_events) {
+        if (GetGlobalEventDispatcher(fd).AddConsumer(id(), fd) != 0) { // 如果存在事件触发回调函数，则注册到EventDispatcher中
+            PLOG(ERROR) << "Fail to add SocketId=" << id() 
+                        << " into EventDispatcher";
+            _fd.store(-1, butil::memory_order_release);
+            return -1;
+        }
+    }
+    return 0;
+```
+
 
 
 
