@@ -394,9 +394,82 @@ void Controller::IssueRPC(int64_t start_realtime_us) {
 	CHECK_EQ(0, bthread_id_unlock(cid));  // 释放对cid的锁定
 }
 ```
+再来看下socket对象是如何写出请求的，该代码在Socket::Write函数中，如下
+```
+int Socket::Write(SocketMessagePtr<>& msg, const WriteOptions* options_in) {
+	...
+    WriteRequest* req = butil::get_object<WriteRequest>();
+	...
+	req->next = WriteRequest::UNCONNECTED;
+    req->id_wait = opt.id_wait;
+    req->set_pipelined_count_and_user_message(opt.pipelined_count, msg.release(), opt.with_auth);
+    return StartWrite(req, opt);
+}
+```
+Socket::Write函数中对象池中拿取一个WriteRequest对象，然后调用StartWrite接口实际执行写出，StartWrite采用原子的交换的方式，将当前request插入链表中，并根据prev_head是否存在区分当前是否有线程正在写入，如果当前有线程正在写入，则将请求交给当前正在写的线程处理，直接返回0.
+如果当前没有请求正在写，则会调用ConnectIfNot，发起连接，并在ConnectIfNot执行写。ConnectIfNot有3种返回值，如果小于0，则表示连接错误，报错；如果ret == 1, 表示ConnectIfNot发起了连接，并在已经在keepwrite中处理写请求了，直接返回；否则，其余的ret == 0的部分，表示之前已经连接过，则在本线程中原地写出。最后判断当前请求是否写完，以及是否有更多的请求，如何没有写完，则启动KeepWrite线程异步地继续在后台写。 这个过程比较复杂，主要是考虑到了cpu的内存本地性，使得当前请求尽量在本线程中原地写出，减少了cpu cache的同步开销，提高了rpc的性能。
+```
+int Socket::StartWrite(WriteRequest* req, const WriteOptions& opt) {
+    WriteRequest* const prev_head =
+        _write_head.exchange(req, butil::memory_order_release); // 采用原子的交换prev_head的方式，将当前request插入到链表中
+    if (prev_head != NULL) { // 如果prev_head存在，说明当前有人在写，将其连接到当前req的next，并返回0，该请求会被当前正在写的线程所处理
+	    req->next = prev_head;
+        return 0;
+    }
+    ...
+    req->next = NULL;  // 当前没有人在写，于是本线程开始执行写请求
+    int ret = ConnectIfNot(opt.abstime, req);  // 如何没有connet，则发起连接，并在ConnectIfNot执行写
+    if (ret < 0) {
+	... // 连接失败，报错
+    } else if (ret == 1) {
+	    return 0;   // 返回成功，ret == 1 时，表示发起了连接，并在keepwrite中处理写请求了，直接返回
+	} // 其余的ret == 0的部分，表示之前已经连接过，则在本线程中原地写出
+	...
+	if (_conn) {
+        butil::IOBuf* data_arr[1] = { &req->data };
+        nw = _conn->CutMessageIntoFileDescriptor(fd(), data_arr, 1);
+    } else {
+        nw = req->data.cut_into_file_descriptor(fd());
+    }
+    ...
+    if (IsWriteComplete(req, true, NULL)) {  // 判断当前请求是否写完，以及是否有更多的请求
+        ReturnSuccessfulWriteRequest(req);
+        return 0;
+    }
+KEEPWRITE_IN_BACKGROUND:
+	...
+	if (bthread_start_background(&th, &BTHREAD_ATTR_NORMAL,
+                                 KeepWrite, req) != 0) {  // 未写完，则启动KeepWrite线程异步地继续在后台写
+        LOG(FATAL) << "Fail to start KeepWrite";
+        KeepWrite(req);
+    }
+    return 0;
+	...
+```
+其中，ConnectIfNot如下，可以看到如果是本次连接的请求，则会在KeepWriteIfConnected执行了写请求。
+```
+int Socket::ConnectIfNot(const timespec* abstime, WriteRequest* req) {
+    if (_fd.load(butil::memory_order_consume) >= 0) {
+       return 0; // fd存在，说明已连接，返回0
+    }
 
-
-
+    // Have to hold a reference for `req'
+    SocketUniquePtr s;
+    ReAddress(&s);
+    req->socket = s.get();
+    if (_conn) {
+        if (_conn->Connect(this, abstime, KeepWriteIfConnected, req) < 0) {
+            return -1;
+        }
+    } else {
+        if (Connect(abstime, KeepWriteIfConnected, req) < 0) {
+            return -1;
+        }
+    }
+    s.release();
+    return 1; // 本次连接的，返回1
+}
+```
 
 
 
