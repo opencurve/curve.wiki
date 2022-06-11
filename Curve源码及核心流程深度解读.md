@@ -181,7 +181,7 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
 ### bvar&metric
 ### client端主IO路径
 #### client端发送rpc
-client端发送rpc的方式参考brpc client端文档 https://github.com/xu-chaojie/incubator-brpc/blob/master/docs/en/client.md。
+client端发送rpc的方式参考brpc client端文档，这里主要从源码角度分析rpc是如何发送出去的。
 
 第一步，先需要初始化channel，首先看下Channel::Init函数做了什么，Channel::Init将调用内部的Channel::InitSingle，其作用就是插入一个socket对象到socketmap中，如下：
 ```
