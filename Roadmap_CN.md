@@ -1,6 +1,6 @@
 [English version](https://github.com/opencurve/curve/wiki/Roadmap)
 
-更新时间：2021-06
+更新时间：2022-06
 
 ## 我们对云原生的理解
 提到云原生，大家都知道比较流行的云原生应用的12要素，但在这里我们不打算讲解，因为我们不是做应用的，我们做的是存储基础设施。
@@ -44,6 +44,6 @@ Curve块存储本身是一种云存储系统，我们后续将尽力把Curve打�
     - 快照方式的改进
     - 支持作为对象存储服务的底层存储引擎
     - 采用COW方式，不需要使用LOG方式来维持写的事务
-    - 性能优化：bRaft的multi raft改进，大io的性能优化，RDMA，io_uring等
+    - 性能优化：bRaft的multi raft改进，大io的性能优化，RDMA，io_uring，SPDK等
     - 数据一致性运行时检测和恢复
 
