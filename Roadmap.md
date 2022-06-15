@@ -30,6 +30,6 @@ Cloud native storage have five levels. Level 1: Basic Install (automated applica
   * Reduce write magnification for the new write
 * Performance optimization
   * File meta data pre-allocate
-  * RDMA, io_uring support
+  * RDMA, io_uring, SPDK support
   * CurveFS kernel client support
-* Cloud tiering support
+* Cloud tiering and data lifecycle support
