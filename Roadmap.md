@@ -33,3 +33,4 @@ Cloud native storage have five levels. Level 1: Basic Install (automated applica
   * RDMA, io_uring, SPDK support
   * CurveFS kernel client support
 * Cloud tiering and data lifecycle support
+* Cloud-native database support base on PolarFS and CurveBS
