@@ -158,8 +158,7 @@ Curve 的运维排障工具主要分为以为 3 大类：
 
 **5. 如果我在部署或运维过程中遇到了无法解决的问题，如何获取 Curve 社区的支持？**
 
-Curve 社区目前正在推动完善部署运维工具 CurveAdm，我们的目标是用户部署运维零问题，为了实现这一目标，后续 CurveAdm 将推出一系列优化改进措施，如错误状态码、完善的环境检测等。当然了，在当前状态下，你如果在部署运维过程中遇到了
-无法解决的问题，可以通过以下三种方式中的任一一种来获取帮助：
+Curve 社区目前正在推动完善部署运维工具 CurveAdm，我们的目标是用户部署运维零问题，为了实现这一目标，后续 CurveAdm 将推出一系列优化改进措施，如错误状态码、完善的环境检测等。当然了，在当前状态下，你如果在部署运维过程中遇到了无法解决的问题，可以通过以下三种方式中的任一一种来获取帮助：
 
 * 在 [Curve](https://github.com/opencurve/curve) 或 [CurveAdm](https://github.com/opencurve/curveadm) 主页提交相关 Issue
 * 通过扫描以下二维码，添加微信群，在微信群中与我们取得联系
@@ -353,8 +352,8 @@ Curve itself has no special requirements for hardware, but to make good use of t
 
 特别需要注意的是，我们为物理机编译环境，提供了 Makefile，你可以利用此来快速编译、打镜像用来测试，你可以查看相应的 Makefile 来熟悉相关的使用：
 
-* [makefile for CurveBS](https://github.com/opencurve/curve/blob/master/Makefile)
-* [makefile for CurveFS](https://github.com/opencurve/curve/blob/master/curvefs/Makefile)
+* [Makefile for CurveBS](https://github.com/opencurve/curve/blob/master/Makefile)
+* [Makefile for CurveFS](https://github.com/opencurve/curve/blob/master/curvefs/Makefile)
 
 **2. Curve 开发环境怎么搭建？我想调试 Curve 代码，怎么部署一套最小规模的开发集群？**
 
