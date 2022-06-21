@@ -153,7 +153,7 @@ Curve's vision: to build Curve into an open source cloud-native distributed stor
 Curve 的运维排障工具主要分为以为 3 大类：
 
 * Curve 自带的配套运维工具：CurveBS 的 [curve_ops_tool](https://github.com/opencurve/curve/blob/master/docs/cn/curve_ops_tool.md) 以及 CurveFS 的 [curvefs_tool](https://github.com/opencurve/curve/tree/master/curvefs/src/tools#readme)
-* Prometheus：Curve 提供一整套完整的 metric 体系，由 Prometheus 采集，最终由 Grafana 面板展示，详见 [监控体系](https://github.com/opencurve/curve/blob/master/docs/cn/monitor.md)
+* Prometheus：Curve 提供一整套完整的 metric 体系，由 Prometheus 采集，最终由 Grafana 面板展示，详见[监控体系](https://github.com/opencurve/curve/blob/master/docs/cn/monitor.md)
 * CurveAdm: CurveAdm 目前正在尝试提供高级的 troubleshooting 工具，详见 [CurveAdm 常见运维操作](https://github.com/opencurve/curveadm/wiki/maintain-curve)
 
 **5. 如果我在部署或运维过程中遇到了无法解决的问题，如何获取 Curve 社区的支持？**
