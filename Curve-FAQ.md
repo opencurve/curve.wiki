@@ -141,7 +141,6 @@ Curve's vision: to build Curve into an open source cloud-native distributed stor
 特别地，我们对系统内核有一定的要求，请参考以下文档确保操作系统的内核版本满足要求：
 * [软硬件环境需求](https://github.com/opencurve/curveadm/wiki/install-curveadm#软硬件环境需求)
 
-
 **2. Curve 生产环境的推荐配置是什么？**
 
 
@@ -155,8 +154,7 @@ on Procedure)](https://ask.opencurve.io/t/topic/49) 系列教程，来帮助大�
 
 Curve 的运维排障工具主要分为以为 3 大类：
 
-* Curve 自带的配套运维工具：CurveBS 的 [curve_ops_tool](https://github.com/opencurve/curve/blob/master/docs/cn/curve_ops_tool.md) 以及 CurveFS 的 [curvefs_tool](https://github.com/opencurve/curve/tree/master/curvefs/src/to
-ols#readme)
+* Curve 自带的配套运维工具：CurveBS 的 [curve_ops_tool](https://github.com/opencurve/curve/blob/master/docs/cn/curve_ops_tool.md) 以及 CurveFS 的 [curvefs_tool](https://github.com/opencurve/curve/tree/master/curvefs/src/tools#readme)
 * Prometheus：Curve 提供一整套完整的 metric 体系，由 Prometheus 采集，最终由 Grafana 面板展示，详见 [监控体系](https://github.com/opencurve/curve/blob/master/docs/cn/monitor.md)
 * CurveAdm: CurveAdm 目前正在尝试提供高级的 troubleshooting 工具，详见 [CurveAdm 常见运维操作](https://github.com/opencurve/curveadm/wiki/maintain-curve)
 
@@ -171,7 +169,6 @@ Curve 社区目前正在推动完善部署运维工具 CurveAdm，我们的目�
 <img src="https://raw.githubusercontent.com/opencurve/curve/master/docs/images/curve-wechat.jpeg" width="300" height="300">
 
 * 运行 CurveAdm 的 `support` 命令直接获取 Curve 团队技术支持，详见[获得 Curve 团队技术支持](https://github.com/opencurve/curveadm/wiki/maintain-curve#获得-curve-团队技术支持)
-
 
 **6. Curve 是否支持物理机安装包方式的手工部署？**
 
@@ -202,8 +199,7 @@ Curve 支持计算存储混合部署。
 
 **12. Curve 是否支持 rook？是否可以用 k8s 部署？**
 
-Curve 目前并不支持 rook，但适配 rook 已经考虑纳入 Curve 的 roadmap 中。关于 K8S 部署，目前 Curve 已提供相应的 CSI，包括 [curvebs-csi](https://github.com/opencurve/curve-csi) 和 [curvefs-csi](https://github.com/h0hmj/curvef
-s-csi)，而服务端加入 K8S 也在 Curve 的开发计划当中（云原生是 Curve 重要的定位之一，后续会在该领域投入更多精力）。
+Curve 目前并不支持 rook，但适配 rook 已经考虑纳入 Curve 的 roadmap 中。关于 K8S 部署，目前 Curve 已提供相应的 CSI，包括 [curvebs-csi](https://github.com/opencurve/curve-csi) 和 [curvefs-csi](https://github.com/h0hmj/curvefs-csi)，而服务端加入 K8S 也在 Curve 的开发计划当中（云原生是 Curve 重要的定位之一，后续会在该领域投入更多精力）。
 
 ## 版本发布及打包相关 @chenwei
 1. Curve版本发布周期是什么样的？版本号是如何定义的？
