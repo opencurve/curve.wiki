@@ -1,5 +1,6 @@
 ## Useful links of CURVE：
-* [Homepage](https://opencurve.github.io/)
+* [Homepage](http://www.opencurve.io/)
+* [Forum](https://ask.opencurve.io/)
 * [Source code](https://github.com/opencurve/curve)
 * [Releases](https://github.com/opencurve/curve/releases)
 * [Docs](https://github.com/opencurve/curve/tree/master/docs)
