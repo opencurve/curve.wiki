@@ -210,28 +210,76 @@ Curve's vision: to build Curve into an open source cloud-native distributed stor
 
 ## 功能相关 @lxc & @wp
 
-1. Curve的功能清单在哪里可以看到？
+**1. Curve的功能清单在哪里可以看到？ / Where can I find a list of Curve's features?**
 
-2. Curve是否可以对接kubevirt？
+- https://github.com/opencurve/curve/wiki/Feature-list  @lxc 待补充内容（中英双语版本）
 
-3. Curve对接QEMU是否要自行编译QEMU？从哪里找到相关补丁？
+**2. Curve是否可以对接kubevirt？ / Can Curve be used by kubevirt?**
+可以通过Curve-CSI进行对接（依赖nbd内核模块），Curve-CSI仓库地址：https://github.com/opencurve/curve-csi
 
-4. Curve对接Libvirt是否要编译Libvirt？相关补丁在那里获取？
+Can be connected through Curve-CSI (depending on nbd kernel module), Curve-CSI repository: https://github.com/opencurve/curve-csi
 
-5. Curve是否支持块存储？文件存储？对象存储？
+**3. Curve对接QEMU是否要自行编译QEMU？从哪里找到相关补丁？ / Do I need to compile QEMU by myself when connecting to QEMU? Where can I find relevant patches?**
 
-6. Curve是否支持客户端缓存？缓存的可靠性、数据一致性如何保证？
+是的，需要编译QEMU，补丁仓库地址：https://github.com/opencurve/curve-qemu-block-driver
 
-7. Curve服务端是否支持磁盘缓存？或者说类似ceph的wal/db缓存盘如何配置？
-
-8. Curve是否支持不同磁盘类型组成不同的存储池？
+Yes, you need to compile QEMU, patches repository: https://github.com/opencurve/curve-qemu-block-driver
 
 
-9. Curve是否支持存储池扩容？是否支持缩容？
+**4. Curve对接Libvirt是否要编译Libvirt？相关补丁在那里获取？ / Do I need to compile Libvirt by myself when connecting to Libvirt? Where can I find relevant patches?**
 
-10. Curve是否支持回收站？删除的卷或者目录是否还能找回？
+是的，需要编译Libvirt，补丁仓库地址：https://github.com/opencurve/curve-qemu-block-driver
 
-11. Curve是否支持XX硬件（如Optane、NVMe、RDMA网卡等）？
+Yes, you need to compile Libvirt, patches repository: https://github.com/opencurve/curve-qemu-block-driver
+
+
+**5. Curve是否支持块存储？文件存储？对象存储？ / Does Curve support block storage? file storage? Object storage?**
+
+Curve支持块存储、文件存储，不支持对象存储（基于文件存储扩展支持S3协议接口在计划中）。
+
+Curve supports block storage and file storage, but does not support object storage (the S3 protocol interface based on file storage extension is planned).
+
+**6. Curve是否支持客户端缓存？缓存的可靠性、数据一致性如何保证？ / Does Curve support client-side caching? How to ensure cache reliability and data consistency?** @lxc 确认答复是否准确
+CurveBS块存储不支持客户端缓存，服务端缓存可以理解为是文件系统的pagecache。
+
+CurveFS文件存储支持客户端缓存，包括内存和磁盘两种形态：内存缓存的数据可靠性无法保证（遵循POSIX语义，未flush或者close的数据可能丢失）；磁盘缓存需要由磁盘本身可靠性保证（建议使用RAID1等冗余模式）。多客户端的缓存数据一致性无法保证，但会定期更新，如果有强一致性需求，建议关闭磁盘缓存。
+
+有关缓存的实现细节可以参考：[Caches](https://github.com/opencurve/curve/wiki/Curve%E6%BA%90%E7%A0%81%E5%8F%8A%E6%A0%B8%E5%BF%83%E6%B5%81%E7%A8%8B%E6%B7%B1%E5%BA%A6%E8%A7%A3%E8%AF%BB#16-caches)
+
+CurveBS block storage does not support client-side caching, and server-side caching can be understood as the pagecache of the file system.
+
+CurveFS file storage supports client-side caching, including memory and disk: the data reliability of memory cache cannot be guaranteed (following POSIX semantics, data that is not flushed or closed may be lost); disk caching needs to be guaranteed by the reliability of the disk itself (recommended Use redundant modes such as RAID1). The cache data consistency of multiple clients cannot be guaranteed, but it will be updated regularly. If there is a strong consistency requirement, it is recommended to turn off the disk cache.
+
+The implementation details of the cache can refer to [Caches](https://github.com/opencurve/curve/wiki/Curve%E6%BA%90%E7%A0%81%E5%8F%8A%E6%A0%B8%E5%BF%83%E6%B5%81%E7%A8%8B%E6%B7%B1%E5%BA%A6%E8%A7%A3%E8%AF%BB#16-caches).
+
+**7. Curve服务端是否支持磁盘缓存？或者说类似ceph的wal/db缓存盘如何配置？ / Does the Curve server support disk caching? Or how to configure the wal/db cache disk similar to ceph?**
+
+可以将CurveBS chunkserver的wal文件保存到高性能磁盘设备上，数据盘使用低速磁盘设备。部署工具的支持正在开发中。
+
+The wal file of the CurveBS chunkserver can be saved to a high-performance disk device, and the data disk uses a low-speed disk device. Deployment tool support is in development.
+
+
+**8. Curve是否支持不同磁盘类型组成不同的存储池？ / Does Curve support different disk types to form different storage pools?**
+暂不支持，相关功能已在开发计划中。
+
+Currently not supported, related functions are already in the development plan.
+
+**9. Curve是否支持存储池扩容？是否支持缩容？ / Does Curve support storage pool scale-out? Does it support scale-in?** @lxc  确认答复是否正确
+支持存储池扩容，暂不支持缩容。
+
+Storage pool scale-out is supported, but shrinking(or scale-in) is not currently supported.
+
+**10. Curve是否支持回收站？删除的卷或者目录是否还能找回？ / Does Curve support RecycleBin? Can the deleted volume or directory be recovered?**
+
+CurveBS卷支持回收站功能，删除的卷在回收站清理前可以找回。CurveFS回收站功能也在开发中。
+
+CurveBS volumes support RecycleBin, and deleted volumes can be retrieved before the RecycleBin is cleaned. CurveFS RecycleBin feature is also under development.
+
+**11. Curve是否支持XX硬件（如Optane、NVMe、RDMA网卡等）？ / Does Curve support XX hardware (such as Optane, NVMe, RDMA network cards, etc.)?**
+Curve本身对硬件没有特殊要求，但要利用好这些新型硬件，还需要软件的优化配合，这些都在计划中，有些已经在开发中，具体问题可以通过论坛、微信群等渠道联系我们进行详细交流。
+
+Curve itself has no special requirements for hardware, but to make good use of these new hardware, software optimization is also required. These are all planned, and some are already under development. For specific questions, please contact us through forums, WeChat groups and other channels for detailed communication.
+
 
 
 ## 性能相关 @lxc
