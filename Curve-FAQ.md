@@ -132,39 +132,78 @@ Curve's vision: to build Curve into an open source cloud-native distributed stor
 
 
 
-## 部署运维相关  @chenjingli
+## 部署运维相关
 
-1. Curve部署的最低配置是什么？
+**1. Curve 部署的最低配置是什么？**
 
+你只需要拥有一台机器，就可以部署体验我们的 Curve 系统，当然了，这仅限于体验我们 Curve 系统的特性，如果你需要进行性能测试或部署线上环境，请参考我们以下 Curve 生产环境的推介配置。
 
-2. Curve生产环境的推荐配置是什么？
-
-3. Curve的部署工具是什么？有无指导手册？
-
-
-4. Curve运维排障工具有哪些？如命令行、dashboard、监控系统等？
+特别地，我们对系统内核有一定的要求，请参考以下文档确保操作系统的内核版本满足要求：
+* [软硬件环境需求](https://github.com/opencurve/curveadm/wiki/install-curveadm#软硬件环境需求)
 
 
-5. 如果我在部署或运维过程中遇到了无法解决的问题，如何获取Curve社区的支持？
+**2. Curve 生产环境的推荐配置是什么？**
 
 
-6. Curve是否支持物理机安装包方式的手工部署？
+**3. Curve 的部署工具是什么？有无指导手册？**
+
+为了提高 Curve 系统的易用性，我们特地开发了部署运维工具 [CurveAdm](https://github.com/opencurve/curveadm)，目前 CurveAdm 具备完善的 [WiKi](https://github.com/opencurve/curveadm/wiki) 主页，你可以在 WiKi 中找到部署 [CurveBS
+](https://github.com/opencurve/curveadm/wiki/curvebs-cluster-deployment)/[CurveFS](https://github.com/opencurve/curveadm/wiki/curvefs-cluster-deployment) 的详细步骤。后续，我们还会在 Curve 论坛中推出 [SOP (Standard Operati
+on Procedure)](https://ask.opencurve.io/t/topic/49) 系列教程，来帮助大家更好地使用 Curve，敬请期待。
+
+**4. Curve 运维排障工具有哪些？如命令行、dashboard、监控系统等？**
+
+Curve 的运维排障工具主要分为以为 3 大类：
+
+* Curve 自带的配套运维工具：CurveBS 的 [curve_ops_tool](https://github.com/opencurve/curve/blob/master/docs/cn/curve_ops_tool.md) 以及 CurveFS 的 [curvefs_tool](https://github.com/opencurve/curve/tree/master/curvefs/src/to
+ols#readme)
+* Prometheus：Curve 提供一整套完整的 metric 体系，由 Prometheus 采集，最终由 Grafana 面板展示，详见 [监控体系](https://github.com/opencurve/curve/blob/master/docs/cn/monitor.md)
+* CurveAdm: CurveAdm 目前正在尝试提供高级的 troubleshooting 工具，详见 [CurveAdm 常见运维操作](https://github.com/opencurve/curveadm/wiki/maintain-curve)
+
+**5. 如果我在部署或运维过程中遇到了无法解决的问题，如何获取 Curve 社区的支持？**
+
+Curve 社区目前正在推动完善部署运维工具 CurveAdm，我们的目标是用户部署运维零问题，为了实现这一目标，后续 CurveAdm 将推出一系列优化改进措施，如错误状态码、完善的环境检测等。当然了，在当前状态下，你如果在部署运维过程中遇到了
+无法解决的问题，可以通过以下三种方式中的任一一种来获取帮助：
+
+* 在 [Curve](https://github.com/opencurve/curve) 或 [CurveAdm](https://github.com/opencurve/curveadm) 主页提交相关 Issue
+* 通过扫描以下二维码，添加微信群，在微信群中与我们取得联系
+
+<img src="https://raw.githubusercontent.com/opencurve/curve/master/docs/images/curve-wechat.jpeg" width="300" height="300">
+
+* 运行 CurveAdm 的 `support` 命令直接获取 Curve 团队技术支持，详见[获得 Curve 团队技术支持](https://github.com/opencurve/curveadm/wiki/maintain-curve#获得-curve-团队技术支持)
 
 
-7. Curve如何扩容？扩容是否会影响业务IO？
+**6. Curve 是否支持物理机安装包方式的手工部署？**
 
+目前通过 CurveAdm 部署的集群和客户端都是跑在 Docker 容器内，后续 CurveAdm 也将推出物理机安装插件，这个插件可以帮助我们将客户端部署在各类物理机上（服务端仍然会跑在容器内）。另外，如果目前你有这方面的需求，也可以使用我们的 [
+Ansible](https://github.com/opencurve/curve/blob/master/docs/cn/deploy.md) 部署方式，虽然该部署方式即将被废弃，但它仍然是有效的。
 
-8. Curve如何升级？升级过程中是否影响业务IO？
+当然了，如果你有部署方面的任何需求，都可以通过提交 Issue 或微信群沟通的方式告诉我们。
 
-9. Curve是否支持缩容？
+**7. Curve 如何扩容？扩容是否会影响业务 IO？**
 
+你可以通过 CurveAdm 一键扩容集群，并且该操作并不影响业务 IO，详见[扩缩容](https://github.com/opencurve/curveadm/wiki/scale-curve)。
 
-10. Curve是否支持同城双活？异地容灾？两地三中心？
+**8. Curve 如何升级？升级过程中是否影响业务 IO？**
 
-11. Curve是否支持超融合部署？
+你可以通过 CurveAdm 一键升级集群服务，并且该操作并不影响业务 IO，详见[升级服务](https://github.com/opencurve/curveadm/wiki/upgrade-curve)。
 
-12. Curve是否支持rook？是否可以用k8s部署？
+**9. Curve 是否支持缩容？**
 
+Curve 目前不支持缩容，我们并没有在线上尝试过此类操作。不过，为了满足更多用户需求，后续 CurveAdm 将会考虑提供缩容接口。
+
+**10. Curve 是否支持同城双活？异地容灾？两地三中心？**
+
+Curve 采用 Raft 强一致性协议，具备三副本，可以很好的实现数据的容灾，并且 Curve 的副本放置策略可由用户灵活配置，实现各类高可用的需求，为关键业务提供 7x24 不间断服务。
+
+**11. Curve 是否支持超融合部署？**
+
+Curve 支持计算存储混合部署。
+
+**12. Curve 是否支持 rook？是否可以用 k8s 部署？**
+
+Curve 目前并不支持 rook，但适配 rook 已经考虑纳入 Curve 的 roadmap 中。关于 K8S 部署，目前 Curve 已提供相应的 CSI，包括 [curvebs-csi](https://github.com/opencurve/curve-csi) 和 [curvefs-csi](https://github.com/h0hmj/curvef
+s-csi)，而服务端加入 K8S 也在 Curve 的开发计划当中（云原生是 Curve 重要的定位之一，后续会在该领域投入更多精力）。
 
 ## 版本发布及打包相关 @chenwei
 1. Curve版本发布周期是什么样的？版本号是如何定义的？
