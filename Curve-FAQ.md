@@ -20,17 +20,16 @@ Curve is a high-performance, easy-to-operate, cloud-native open source distribut
 Curve与Ceph从架构设计到具体的功能实现都有比较大的区别，以下仅列出一些大概区别，如果你想了解某些细节差异，可以通过微信群/slack/论坛联系我们沟通确认：
 - 从一致性协议来说，Curve使用Raft协议实现一致性，Ceph是Paxos协议；
 - 从空间分配方式来说，Curve是通过中心化的元数据服务来调度分配，Ceph是通过CRUSH算法hash方式分配；
-- 从存储形态上来说，Curve目前支持块存储、文件存储，Ceph在这两个形态之外还支持对象存储
-- 其他大的差异包括：Curve BS支持基于PolarFS的云原生数据库存储底座（如PolarDB for postgresql等）；CurveBS快照会转存到对象存储系统；Curve FS支持将数据保存到兼容S3协议的对象存储系统（可以在公有云场景下部署），后续还会支持在CurveBS和S3之间进行数据生命周期管理；
+- 从存储形态上来说，Curve目前支持块存储（CurveBS）、文件存储（CurveFS），Ceph在这两个形态之外还支持对象存储
+- 其他大的差异包括：CurveBS支持基于PolarFS的云原生数据库存储底座（如PolarDB for postgresql等）；CurveBS快照会转存到对象存储系统；Curve FS支持将数据保存到兼容S3协议的对象存储系统（可以在公有云场景下部署），后续还会支持在CurveBS和S3之间进行数据生命周期管理；
 - 具体到详细的功能对比，可以参考“Curve功能清单”，另外还有一些功能在开发计划中
 
 Curve and Ceph are quite different from architecture design to specific function implementation. The following only lists some general differences. If you want to know some details, you can contact us through WeChat group/slack/forum to communicate and confirm:
 - From the perspective of the consistency protocol, Curve uses the Raft protocol to achieve consistency, and Ceph is the Paxos protocol;
 - From the perspective of space allocation, Curve is allocated through a centralized metadata service, and Ceph is allocated by hashing the CRUSH algorithm;
-- In terms of storage form, Curve currently supports block storage and file storage, and Ceph supports object storage in addition to these two forms
+- In terms of storage form, Curve currently supports block storage(CurveBS) and file storage(CurveFS), and Ceph supports object storage in addition to these two forms
 - Other major differences include: Curve BS supports PolarFS-based cloud-native database storage bases (such as PolarDB for postgresql, etc.); CurveBS snapshots will be transferred to object storage systems; CurveFS supports saving data to object storage systems compatible with the S3 protocol (can be deployed in public cloud scenarios), and will support data lifecycle management between CurveBS and S3 in the future;
 - For detailed function comparison, you can refer to "Curve function list", and some functions are in the development plan
-
 
 **3. Curve与CubeFS的区别是什么？ / What is the difference between Curve and CubeFS?**
 
