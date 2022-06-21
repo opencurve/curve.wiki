@@ -1,28 +1,136 @@
 
-## 关于Curve @wp
-1. Curve是什么？
+## 关于Curve
+**1. Curve是什么？/ What is Curve?**
 
-2. Curve与Ceph的区别是什么？
+Curve 是一款高性能、易运维、云原生的开源分布式存储系统。可应用于主流的云原生基础设施平台：
+- 对接 OpenStack 平台为云主机提供高性能块存储服务；
+- 对接 Kubernetes 为其提供 RWO、RWX 等类型的持久化存储卷；
+- 对接 PolarFS 作为云原生数据库的高性能存储底座，完美支持云原生数据库的存算分离架构；
+- Curve 亦可作为云存储中间件使用 S3 兼容的对象存储作为数据存储引擎，为公有云用户提供高性价比的共享文件存储。
 
-3. Curve与CubeFS的区别是什么？
-
-4. Curve与OpenEBS的区别是什么？
-
-
-5. Curve与JuiceFS的区别是什么？
-
-
-6. Curve能用在什么场景下？
+Curve is a high-performance, easy-to-operate, cloud-native open source distributed storage system. Applicable to mainstream cloud-native infrastructure platforms:
+- Connect to the OpenStack platform to provide high-performance block storage services for cloud VM;
+- Connect to Kubernetes to provide persistent storage volumes of RWO, RWX and other types;
+- Connecting with PolarFS as a high-performance storage base for cloud-native databases, it perfectly supports the storage-computation separation architecture of cloud-native databases;
+- Curve can also be used as a cloud storage middleware to use S3-compatible object storage as a data storage engine, providing cost-effective shared file storage for public cloud users.
 
 
-7. Curve的云原生存储能力是如何体现的？
+**2. Curve与Ceph的区别是什么？ / What is the difference between Curve and Ceph?**
 
-8. Curve是否有在生产环境使用过？规模如何？稳定性如何？有无出现过大规模故障？
+Curve与Ceph从架构设计到具体的功能实现都有比较大的区别，以下仅列出一些大概区别，如果你想了解某些细节差异，可以通过微信群/slack/论坛联系我们沟通确认：
+- 从一致性协议来说，Curve使用Raft协议实现一致性，Ceph是Paxos协议；
+- 从空间分配方式来说，Curve是通过中心化的元数据服务来调度分配，Ceph是通过CRUSH算法hash方式分配；
+- 从存储形态上来说，Curve目前支持块存储、文件存储，Ceph在这两个形态之外还支持对象存储
+- 其他大的差异包括：Curve BS支持基于PolarFS的云原生数据库存储底座（如PolarDB for postgresql等）；CurveBS快照会转存到对象存储系统；Curve FS支持将数据保存到兼容S3协议的对象存储系统（可以在公有云场景下部署），后续还会支持在CurveBS和S3之间进行数据生命周期管理；
+- 具体到详细的功能对比，可以参考“Curve功能清单”，另外还有一些功能在开发计划中
 
-9. Curve的Roadmap是什么？
+Curve and Ceph are quite different from architecture design to specific function implementation. The following only lists some general differences. If you want to know some details, you can contact us through WeChat group/slack/forum to communicate and confirm:
+- From the perspective of the consistency protocol, Curve uses the Raft protocol to achieve consistency, and Ceph is the Paxos protocol;
+- From the perspective of space allocation, Curve is allocated through a centralized metadata service, and Ceph is allocated by hashing the CRUSH algorithm;
+- In terms of storage form, Curve currently supports block storage and file storage, and Ceph supports object storage in addition to these two forms
+- Other major differences include: Curve BS supports PolarFS-based cloud-native database storage bases (such as PolarDB for postgresql, etc.); CurveBS snapshots will be transferred to object storage systems; CurveFS supports saving data to object storage systems compatible with the S3 protocol (can be deployed in public cloud scenarios), and will support data lifecycle management between CurveBS and S3 in the future;
+- For detailed function comparison, you can refer to "Curve function list", and some functions are in the development plan
 
-10. Curve开源的目标/目的是什么？
-11. Curve社区的沟通渠道有哪些？
+
+**3. Curve与CubeFS的区别是什么？ / What is the difference between Curve and CubeFS?**
+
+最大的区别是： Curve支持块存储，不支持对象存储，CubeFS反之；另外Curve FS可以在公有云场景下对接S3存储引擎部署使用。如果你想了解某些细节差异，可以通过微信群/slack/论坛联系我们沟通确认。
+
+The biggest difference is that Curve supports block storage, but not object storage, while CubeFS is the other way around. In addition, Curve FS can be deployed with S3 storage engines in public cloud scenarios. If you want to know some differences in details, you can contact us through WeChat group/slack/forum to communicate and confirm.
+
+**4. Curve与OpenEBS的区别是什么？ / What is the difference between Curve and OpenEBS?**
+
+最大的区别是： Curve支持文件存储。如果你想了解某些细节差异，可以通过微信群/slack/论坛联系我们沟通确认。
+
+The biggest difference: Curve supports file storage. If you want to know some differences in details, you can contact us through WeChat group/slack/forum to communicate and confirm.
+
+**5. Curve与JuiceFS的区别是什么？ / What is the difference between Curve and JuiceFS?**
+
+最大的区别是： Curve支持块存储，CurveFS支持CurveBS存储后端，也支持S3存储后端，后续还会支持在CurveBS和S3之间进行数据生命周期管理。如果你想了解某些细节差异，可以通过微信群/slack/论坛联系我们沟通确认。
+
+The biggest difference is that Curve supports block storage, CurveFS supports the CurveBS storage backend, and also supports the S3 storage backend, and will support data lifecycle management between CurveBS and S3 in the future. If you want to know some differences in details, you can contact us through WeChat group/slack/forum to communicate and confirm.
+
+**6. Curve能用在什么场景下？ / In what scenarios can Curve be used?**
+
+Curve能使用的主要场景如下：
+- 对接 OpenStack 平台为云主机提供高性能块存储服务；
+- 对接 Kubernetes 为其提供 RWO、RWX 等类型的持久化存储卷；
+- 对接 PolarFS 作为云原生数据库的高性能存储底座，完美支持云原生数据库的存算分离架构；
+- Curve 亦可作为云存储中间件使用 S3 兼容的对象存储作为数据存储引擎，为公有云用户提供高性价比的共享文件存储；
+- 支持在物理机上挂载使用块设备或FUSE文件系统
+
+
+The main scenarios where Curve can be used are as follows:
+- Connect to the OpenStack platform to provide high-performance block storage services for cloud hosts;
+- Connect to Kubernetes to provide persistent storage volumes of RWO, RWX and other types;
+- Connecting with PolarFS as a high-performance storage base for cloud-native databases, it perfectly supports the storage-computation separation architecture of cloud-native databases;
+- Curve can also be used as a cloud storage middleware to use S3-compatible object storage as a data storage engine, providing cost-effective shared file storage for public cloud users;
+- Support mount using block device or FUSE file system on physical machine
+
+**7. Curve的云原生存储能力是如何体现的？ / How does Curve's cloud-native storage capability manifest?**
+
+主要体现在以下几点：
+- 云原生部署：支持curveadm+docker部署方式；支持helm部署方式；支持chart部署方式；后续有计划支持rook部署方式
+- 云原生使用：支持CSI配合K8S作为持久化卷使用（RWO、RWX等）
+- 云原生运维：支持curveadm+docker运维，计划支持rook运维
+
+Mainly reflected in the following points:
+- Cloud native deployment: support curveadm+docker deployment method; support helm deployment method; support chart deployment method; follow-up plans to support rook deployment method
+- Cloud native use: support CSI with K8S as persistent volume (RWO, RWX, etc.)
+- Cloud native O&M: support curveadm+docker O&M, plan to support rook O&M
+
+**8. Curve是否有在生产环境使用过？规模如何？稳定性如何？有无出现过大规模故障？ / Has Curve been used in a production environment? What is the scale? How is the stability? Has there been a massive failure?**
+
+CurveBS块存储已在网易内部使用近3年，运行稳定，存储数据量数PB，无大规模故障。另外也有多家社区用户在使用CurveBS，目前未收到大规模故障反馈。
+
+CurveFS目前还未发布稳定版本（近期即将发布），发布后也会首先在网易内部落地使用。
+
+
+CurveBS block storage has been used within NetEase for nearly 3 years (since mid-2019), with serveral PB data storage, and no large-scale failures. In addition, many community users are using CurveBS, and no large-scale failure feedback has been received so far.
+
+CurveFS has not yet released a stable version (will be released in the near future), and it will first be used within NetEase after its release.
+
+**9. Curve的Roadmap是什么？ / What is Curve's Roadmap?**
+
+- 中文版：https://github.com/opencurve/curve/wiki/Roadmap_CN
+- English：https://github.com/opencurve/curve/wiki/Roadmap
+
+
+
+**10. Curve开源的目标/目的是什么？ / What is the goal/purpose of Curve open source?**
+
+在现今的云基础设施领域，云原生应用如火如荼的在互联网行业落地，传统行业也开始有所实践。但是如果我们深入调查云原生基础设施3大板块：计算、存储、网络，你就能发现，云原生存储项目非常稀缺，开源的更少，如果再附加上稳定、高性能、公有云私有云均可使用的灵活弹性、简单易运维这些云原生场景下对存储系统的基础要求，则市面上基本没有合适的系统可供选择。基于上述原因，我们在2018年决定立项研发更好用的云原生存储系统：Curve。
+
+Curve最初的立项目标只是解决网易集团内部使用开源Ceph存储的痛点，网易数帆作为云原生领域的实践者和领头羊，在给各类行业客户落地过程中，也深刻理解了上述客户痛点。为此我们决定将内部的Curve项目开源出来，让更多的客户享受到Curve的云原生存储优势。
+
+
+Curve的愿景：将Curve打造成为性能卓越、全场景适用、稳定易运维的开源云原生分布式存储系统。
+
+
+In today's cloud infrastructure field, cloud native applications are in full swing in the Internet industry, and traditional industries have begun to practice. But if we deeply investigate the three major sectors of cloud-native infrastructure: computing, storage, and network, you can find that cloud-native storage projects are very scarce, and even less open source. The basic requirements for storage systems in cloud-native scenarios such as usable flexibility, simplicity and ease of operation and maintenance, there are basically no suitable systems on the market to choose from. Based on the above reasons, in 2018, we decided to establish a project to develop a better cloud-native storage system: Curve.
+
+The initial goal of Curve was to solve the pain points of using open source Ceph storage within NetEase Group. NetEase Shufan, as a practitioner and leader in the cloud native field, has also deeply understood the above-mentioned customer pain points in the process of landing for customers in various industries. For this reason, we decided to open source the internal Curve project so that more customers can enjoy the advantages of Curve's cloud-native storage.
+
+
+Curve's vision: to build Curve into an open source cloud-native distributed storage system with excellent performance, applicable to all scenarios, stable and easy operation and maintenance.
+
+**11. Curve社区的沟通渠道有哪些？ / What are the communication channels of the Curve community?**
+
+
+- 微信群：添加微信号opencurve_bot邀请进群
+- 论坛：https://ask.opencurve.io/
+- slack：cloud-native.slack.com，channel #project_curve
+- GitHub isue：https://github.com/opencurve/curve/issues
+- 邮件列表：即将上线
+
+` `
+
+- WeChat group: add WeChat opencurve_bot to invite into the group
+- Forum: https://ask.opencurve.io/
+- slack: cloud-native.slack.com, channel #project_curve
+- GitHub isue: https://github.com/opencurve/curve/issues
+- Mailing list: Coming soon
+
 
 
 ## 部署运维相关  @chenjingli
