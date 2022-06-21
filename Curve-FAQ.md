@@ -143,6 +143,7 @@ Curve's vision: to build Curve into an open source cloud-native distributed stor
 
 **2. Curve 生产环境的推荐配置是什么？**
 
+> 这部分不是很清楚，包括 CurveBS/CurveFS，麻烦 @lxc @wp 帮忙指导或补充下
 
 **3. Curve 的部署工具是什么？有无指导手册？**
 
