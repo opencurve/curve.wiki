@@ -146,9 +146,7 @@ Curve's vision: to build Curve into an open source cloud-native distributed stor
 
 **3. Curve 的部署工具是什么？有无指导手册？**
 
-为了提高 Curve 系统的易用性，我们特地开发了部署运维工具 [CurveAdm](https://github.com/opencurve/curveadm)，目前 CurveAdm 具备完善的 [WiKi](https://github.com/opencurve/curveadm/wiki) 主页，你可以在 WiKi 中找到部署 [CurveBS
-](https://github.com/opencurve/curveadm/wiki/curvebs-cluster-deployment)/[CurveFS](https://github.com/opencurve/curveadm/wiki/curvefs-cluster-deployment) 的详细步骤。后续，我们还会在 Curve 论坛中推出 [SOP (Standard Operati
-on Procedure)](https://ask.opencurve.io/t/topic/49) 系列教程，来帮助大家更好地使用 Curve，敬请期待。
+为了提高 Curve 系统的易用性，我们特地开发了部署运维工具 [CurveAdm](https://github.com/opencurve/curveadm)，目前 CurveAdm 具备完善的 [WiKi](https://github.com/opencurve/curveadm/wiki) 主页，你可以在 WiKi 中找到部署 [CurveBS](https://github.com/opencurve/curveadm/wiki/curvebs-cluster-deployment)/[CurveFS](https://github.com/opencurve/curveadm/wiki/curvefs-cluster-deployment) 的详细步骤。后续，我们还会在 Curve 论坛中推出 [SOP (Standard Operation Procedure)](https://ask.opencurve.io/t/topic/49) 系列教程，来帮助大家更好地使用 Curve，敬请期待。
 
 **4. Curve 运维排障工具有哪些？如命令行、dashboard、监控系统等？**
 
@@ -172,8 +170,7 @@ Curve 社区目前正在推动完善部署运维工具 CurveAdm，我们的目�
 
 **6. Curve 是否支持物理机安装包方式的手工部署？**
 
-目前通过 CurveAdm 部署的集群和客户端都是跑在 Docker 容器内，后续 CurveAdm 也将推出物理机安装插件，这个插件可以帮助我们将客户端部署在各类物理机上（服务端仍然会跑在容器内）。另外，如果目前你有这方面的需求，也可以使用我们的 [
-Ansible](https://github.com/opencurve/curve/blob/master/docs/cn/deploy.md) 部署方式，虽然该部署方式即将被废弃，但它仍然是有效的。
+目前通过 CurveAdm 部署的集群和客户端都是跑在 Docker 容器内，后续 CurveAdm 也将推出物理机安装插件，这个插件可以帮助我们将客户端部署在各类物理机上（服务端仍然会跑在容器内）。另外，如果目前你有这方面的需求，也可以使用我们的 [Ansible](https://github.com/opencurve/curve/blob/master/docs/cn/deploy.md) 部署方式，虽然该部署方式即将被废弃，但它仍然是有效的。
 
 当然了，如果你有部署方面的任何需求，都可以通过提交 Issue 或微信群沟通的方式告诉我们。
 
