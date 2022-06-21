@@ -340,15 +340,35 @@ Curve itself has no special requirements for hardware, but to make good use of t
 
 4. Curve是否可以作为kafka、redis、Elastic Search等中间件的存储底座？
 
-## 开发测试相关 @cjl
+## 开发测试相关
 
-1. Curve编译环境怎么搭建？
+**1. Curve 编译环境怎么搭建？**
 
+关于 CurveBS 编译环境的搭建，可参考[编译环境搭建](https://github.com/opencurve/curve/blob/master/docs/cn/build_and_run.md)，文档中提供了物理机和 Docker 两种编译方式。
 
-2. Curve开发环境怎么搭建？我想调试Curve代码，怎么部署一套最小规模的开发集群？
+而 CurveFS 我们正在快速迭代中，目前也已提供物理机和 Docker 两种编译方式，但相应文档仍在完善中，不过你可以在以下 2 个目录中找到你需要的信息：
 
+* [CurveFS 主目录](https://github.com/opencurve/curve/tree/master/curvefs)
+* [CurveFS Docker 目录](https://github.com/opencurve/curve/tree/master/curvefs/docker)
 
-3. Curve测试代码有哪些类型？我如果要给Curve贡献代码，需要补充哪些测试用例或测试代码？
+特别需要注意的是，我们为物理机编译环境，提供了 Makefile，你可以利用此来快速编译、打镜像用来测试，你可以查看相应的 Makefile 来熟悉相关的使用：
+
+* [makefile for CurveBS](https://github.com/opencurve/curve/blob/master/Makefile)
+* [makefile for CurveFS](https://github.com/opencurve/curve/blob/master/curvefs/Makefile)
+
+**2. Curve 开发环境怎么搭建？我想调试 Curve 代码，怎么部署一套最小规模的开发集群？**
+
+你可以参考以上搭建一个编译环境，并使用 [CurveAdm](https://github.com/opencurve/curveadm) 部署一个单机器的集群。
+
+**3. Curve 测试代码有哪些类型？我如果要给 Curve 贡献代码，需要补充哪些测试用例或测试代码？**
+
+Curve 的测试代码主要有以下几类：
+
+* 单元测试
+* 集成测试
+* 异常测试
+
+我们欢迎大家给 Curve 社区做任何贡献，包括但不限于代码、文档、issue。如果你的贡献有涉及代码的修改，我们希望你能补充这部分代码所涉及的单元测试，并尽可能地提高测试的覆盖率，将其保持在 `85%` 以上（当你提交相关 PR 触发我们的 CI 时，我们会自动统计代码的覆盖率，你可以通过此来校正覆盖率）。
 
 ## 如何贡献代码 @lxc
 1. 我想给Curve贡献代码，需要提前完成哪些准备工作？
