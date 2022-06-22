@@ -344,7 +344,7 @@ https://github.com/opencurve/curve/tree/arm64 , this branch has Curve's support 
 
 **9、Curve除了AMD64、ARM64平台之外，还支持哪些CPU架构的平台？/ In addition to AMD64 and ARM64 platforms, what CPU architecture platforms does Curve support?**
 
-其他的CPU架构平台未测试过。如果您有兴趣，可以帮忙测试一下其他CPU架构的平台。
+其他的CPU架构平台未测试过（已有用户成功移植到申威处理器平台）。如果您有兴趣，可以尝试移植Curve到其他CPU架构的平台。
 
 Other CPU architecture platforms have not been tested. If you are interested, you can help test other CPU architecture platforms.
 
