@@ -212,21 +212,29 @@ You can scale out the cluster with one click through CurveAdm, and this operatio
 
 You can upgrade cluster services with one click through CurveAdm, and this operation does not affect IO. See [upgrading services](https://github.com/opencurve/curveadm/wiki/scale-curve) for details.
 
-**9. Curve 是否支持缩容？**
+**9. Curve 是否支持缩容？/ Does Curve support scale in cluster?**
 
 Curve 目前不支持缩容，我们并没有在线上尝试过此类操作。不过，为了满足更多用户需求，后续 CurveAdm 将会考虑提供缩容接口。
 
-**10. Curve 是否支持同城双活？异地容灾？两地三中心？**
+Now curve doesn't support scale in cluster, and we haven't tried this online. However, in order to meet the needs of more users, CurveAdm will consider providing a scaling interface in the future.
+
+**10. Curve 是否支持同城双活？异地容灾？两地三中心？/ Does Curve support dual-active in the same city? Disaster recovery in different places? Three centers in two places?**
 
 Curve 采用 Raft 强一致性协议，具备三副本，可以很好的实现数据的容灾，并且 Curve 的副本放置策略可由用户灵活配置，实现各类高可用的需求，为关键业务提供 7x24 不间断服务。
 
-**11. Curve 是否支持超融合部署？**
+Curve adopts Raft strong consistency protocol and has three copies, which can well realize disaster recovery of data, and the copy placement strategy of Curve can be flexibly configured by users to meet various high-availability requirements and provide 7x24 uninterrupted services for key businesses.
+
+**11. Curve 是否支持超融合部署？/ Does Curve support hyperconverged deployment?**
 
 Curve 支持计算存储混合部署。
 
-**12. Curve 是否支持 rook？是否可以用 k8s 部署？**
+Curve supports compute-storage hybrid deployment.
+
+**12. Curve 是否支持 rook？是否可以用 k8s 部署？/ Does Curve support rook? Is it possible to deploy with k8s?**
 
 Curve 目前并不支持 rook，但适配 rook 已经考虑纳入 Curve 的 roadmap 中。关于 K8S 部署，目前 Curve 已提供相应的 CSI，包括 [curvebs-csi](https://github.com/opencurve/curve-csi) 和 [curvefs-csi](https://github.com/h0hmj/curvefs-csi)，而服务端加入 K8S 也在 Curve 的开发计划当中（云原生是 Curve 重要的定位之一，后续会在该领域投入更多精力）。
+
+Curve does not currently support rooks, but the adaptation of rooks has been considered for inclusion in Curve's roadmap. Regarding K8S deployment, Curve has provided corresponding CSI, including [curvebs-csi](https://github.com/opencurve/curve-csi) and [curvefs-csi](https://github.com/h0hmj/curvefs-csi), and the server-side addition of K8S is also in Curve's development plan (cloud native is one of Curve's important positioning, and will be invested in this field in the future. more energy)
 
 ## 版本发布及打包相关
 **1、Curve版本发布周期是什么样的？版本号是如何定义的？/ What is the release cycle of Curve version? How is the version number defined?**
