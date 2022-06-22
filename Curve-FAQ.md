@@ -604,7 +604,7 @@ The key consideration is engineering practice: disk io and network io can bypass
 
 For more information, please refer to the [roadmap](https://github.com/opencurve/curve/wiki/Roadmap).
 
-## 云原生数据库相关 @xcj
+## 云原生数据库相关
 1. Curve支持云原生数据库的架构是什么样的（以polardb for pg为例）？
 
 Curve支持云原生数据库的架构，采用curvebs + polarfs + pg的架构，即使用curve块存储作为底层存储引擎，在此之上通过对接polarfs提供高性能文件接口（这部分对接工作开源在这个仓库 https://github.com/opencurve/PolarDB-FileSystem/tree/curvebs_sdk_devio ），从而支持运行polardb for pg等基于共享存储的云原生数据库。
@@ -619,7 +619,19 @@ curvebs + polarfs的方案，作为云原生数据库的存储底层，是比较
 
 4. Curve是否可以作为kafka、redis、Elastic Search等中间件的存储底座？
 
-curvebs + polarfs作为存储底层，同样可以提供作为kafka、redis、Elastic Search等中间件的存储底座，但是相应的，类比与云原生数据库之于mysql和pgsql，需要对这些组件的底层进行一定的适配改造。
+curvebs + polarfs作为存储底层，同样可以提供作为kafka、redis、Elastic Search等中间件的存储底座，但是相应的，类比与云原生数据库之于mysql和pgsql，需要对这些组件的存储层进行一定的适配改造。
+
+1. What is the architecture of Curve supporting cloud native database (take polardb for pg as an example)?
+Curve supports the architecture of cloud-native databases and adopts the architecture of curvebs + polarfs + pg, that is, uses curve block storage as the underlying storage engine, and provides a high-performance file interface by docking with polarfs (this part of the docking work is open source in this repository https: //github.com/opencurve/PolarDB-FileSystem/tree/curvebs_sdk_devio ), which supports running cloud-native databases based on shared storage such as polardb for pg.
+
+How does Curve perform in cloud native database scenarios? Is there any relevant indicator data?
+Currently, curve blocks are stored in a cloud-native database scenario. According to preliminary performance tests, the write performance can reach a latency of 800 to 900us, and the read performance can reach a latency of 200 to 300us.
+
+Can Curve be used as a storage base for other cloud-native databases?
+The solution of curvebs + polarfs, as the storage bottom layer of cloud-native databases, is a relatively general solution and can be used as a storage base for other cloud-native databases.
+
+Can Curve be used as a storage base for middleware such as kafka, redis, and Elastic Search?
+As the storage bottom layer, curvebs + polarfs can also provide a storage base for middleware such as kafka, redis, Elastic Search, etc., but correspondingly, the analogy with cloud native database to mysql and pgsql requires certain adaptation to the bottom layer of these components Retrofit.
 
 ## 开发测试相关
 
