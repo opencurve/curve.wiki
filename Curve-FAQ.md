@@ -146,7 +146,7 @@ You only need one machine to deploy and experience our curve system. Of course, 
 In particular, we have certain requirements for the system kernel, please refer to the following documents to ensure that the kernel version of the operating system meets the requirements:
 * [software&hardware requirements](https://github.com/opencurve/curveadm/wiki/install-curveadm#软硬件环境需求)
 
-**2. Curve 生产环境的推荐配置是什么？/ What is the recommended configuration for Curve production environment?*
+**2. Curve 生产环境的推荐配置是什么？/ What is the recommended configuration for Curve production environment?**
 
 针对 CurveBS, 我们将从以下几个部分给我出我们的推介配置：
 
