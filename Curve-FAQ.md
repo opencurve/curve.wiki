@@ -542,9 +542,24 @@ Curve 的测试代码主要有以下几类：
 我们欢迎大家给 Curve 社区做任何贡献，包括但不限于代码、文档、issue。如果你的贡献有涉及代码的修改，我们希望你能补充这部分代码所涉及的单元测试，并尽可能地提高测试的覆盖率，将其保持在 `85%` 以上（当你提交相关 PR 触发我们的 CI 时，我们会自动统计代码的覆盖率，你可以通过此来校正覆盖率）。
 
 ## 如何贡献代码 @lxc
-1. 我想给Curve贡献代码，需要提前完成哪些准备工作？
 
-2. 如何保证我贡献的代码质量符合Curve项目要求？
+**1. 我想给Curve贡献代码，需要提前完成哪些准备工作？/ I want to contribute code to Curve, what preparations need to be done in advance**
+
+代码开发完成之后，提[[pr](https://github.com/opencurve/curve/compare)](https://github.com/opencurve/curve/compare)到curve的master分支。提交pr时，请填写pr模板。pr提交之后会自动触发CI，CI通过并且经过review之后，代码才可合入。CI的Jenkins用户名密码为netease/netease，如遇到CI运行失败可以登录Jenkins平台查看失败原因。 具体规则请见[[CONTRIBUTING](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md)](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md).
+
+After finishing the development of your code, you should submit a pull request to master branch of CURVE and fill out a pull request template. The pull request will trigger the CI automatically, and the code will only be merged after passing the CI and being reviewed. The Jenkins username and password of CI is netease/netease. If the CI fails to run, you can login to the Jenkins platform to view the reason for the failure.
+
+For more detail, please refer to [[CONTRIBUTING](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md)](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md).
+
+**2. 如何保证我贡献的代码质量符合Curve项目要求？/ How to ensure that the quality of the code I contribute meets the requirements of the Curve project**
+
+请参考[[编码规范](https://github.com/opencurve/curve/blob/master/README_cn.md#%E7%BC%96%E7%A0%81%E8%A7%84%E8%8C%83)](https://github.com/opencurve/curve/blob/master/README_cn.md#%E7%BC%96%E7%A0%81%E8%A7%84%E8%8C%83)
+
+请参考[[覆盖率测试要求](https://github.com/opencurve/curve/blob/master/README_cn.md#%E6%B5%8B%E8%AF%95%E8%A6%86%E7%9B%96%E7%8E%87%E8%A6%81%E6%B1%82)](https://github.com/opencurve/curve/blob/master/README_cn.md#%E6%B5%8B%E8%AF%95%E8%A6%86%E7%9B%96%E7%8E%87%E8%A6%81%E6%B1%82)
+
+please refer to [[Coding style guides](https://github.com/opencurve/curve/blob/master/README.md#coding-style-guides)](https://github.com/opencurve/curve/blob/master/README.md#coding-style-guides)
+
+please refer to [[Code coverage requirement](https://github.com/opencurve/curve/blob/master/README.md#code-coverage-requirement)](https://github.com/opencurve/curve/blob/master/README.md#code-coverage-requirement)
 
 3. 我贡献的代码如何才能被Curve社区merge？
 
