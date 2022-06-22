@@ -521,7 +521,7 @@ Curve itself has no special requirements for hardware, but to make good use of t
 
 
 
-## 性能相关 @lxc
+## 性能相关
 
 **1. Curve的性能指标是什么样的？/ What does Curve's performance metrics look like?**
 
