@@ -553,13 +553,13 @@ For more detail, please refer to [[CONTRIBUTING](https://github.com/opencurve/cu
 
 **2. 如何保证我贡献的代码质量符合Curve项目要求？/ How to ensure that the quality of the code I contribute meets the requirements of the Curve project**
 
-请参考[[编码规范](https://github.com/opencurve/curve/blob/master/README_cn.md#%E7%BC%96%E7%A0%81%E8%A7%84%E8%8C%83)](https://github.com/opencurve/curve/blob/master/README_cn.md#%E7%BC%96%E7%A0%81%E8%A7%84%E8%8C%83)
+请参考[编码规范](https://github.com/opencurve/curve/blob/master/README_cn.md#%E7%BC%96%E7%A0%81%E8%A7%84%E8%8C%83)
 
-请参考[[覆盖率测试要求](https://github.com/opencurve/curve/blob/master/README_cn.md#%E6%B5%8B%E8%AF%95%E8%A6%86%E7%9B%96%E7%8E%87%E8%A6%81%E6%B1%82)](https://github.com/opencurve/curve/blob/master/README_cn.md#%E6%B5%8B%E8%AF%95%E8%A6%86%E7%9B%96%E7%8E%87%E8%A6%81%E6%B1%82)
+请参考[覆盖率测试要求](https://github.com/opencurve/curve/blob/master/README_cn.md#%E6%B5%8B%E8%AF%95%E8%A6%86%E7%9B%96%E7%8E%87%E8%A6%81%E6%B1%82)
 
-please refer to [[Coding style guides](https://github.com/opencurve/curve/blob/master/README.md#coding-style-guides)](https://github.com/opencurve/curve/blob/master/README.md#coding-style-guides)
+please refer to [Coding style guides](https://github.com/opencurve/curve/blob/master/README.md#coding-style-guides)
 
-please refer to [[Code coverage requirement](https://github.com/opencurve/curve/blob/master/README.md#code-coverage-requirement)](https://github.com/opencurve/curve/blob/master/README.md#code-coverage-requirement)
+please refer to [Code coverage requirement](https://github.com/opencurve/curve/blob/master/README.md#code-coverage-requirement)
 
 3. 我贡献的代码如何才能被Curve社区merge？
 
