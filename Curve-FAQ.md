@@ -498,15 +498,15 @@ Curve itself has no special requirements for hardware, but to make good use of t
 
 3. Curve的性能相比Ceph高不少是怎么做到的？
 
-4. Curve在性能优化方面的规划有哪些？演进方向是？
+**4. Curve在性能优化方面的规划有哪些？演进方向是？/ What are Curve's plans for performance optimization? What is the direction of evolution**
 
-概括来说：磁盘io和网络io可以bypass kernel
+重点考虑点是工程实践上的：磁盘io和网络io可以bypass kernel，支持更高性能的磁盘
 
 更多地可以参考[roadmap](https://github.com/opencurve/curve/wiki/Roadmap_CN)
 
-The key direction is: disk io and network io can bypass kernel
+The key consideration is engineering practice: disk io and network io can bypass the kernel and support higher-performance disks.
 
-For more information, please refer to the [roadmap](https://github.com/opencurve/curve/wiki/Roadmap)
+For more information, please refer to the [roadmap](https://github.com/opencurve/curve/wiki/Roadmap).
 
 ## 云原生数据库相关 @xcj
 1. Curve支持云原生数据库的架构是什么样的（以polardb for pg为例）？
