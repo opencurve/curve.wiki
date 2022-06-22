@@ -258,7 +258,6 @@ There are two main differences in architecture: one is data placement, Curve is 
 **5. Curve技术架构的先进性体现在哪里？/ Where is the advanced nature of Curve's technical architecture reflected?**
 
 **块存储**
-
 服务端：
 - 中性化节点架构。利用中心节点感知集群节点和负载、容量、异常，进行资源的实时调度与恢复
 - Quorum机制的一致性协议。异常情况容错更优异，在异常情况下恢复较快，保证可靠性的同时，提高服务可用性
@@ -273,10 +272,40 @@ There are two main differences in architecture: one is data placement, Curve is 
 - 支持多挂载。一个文件可以挂载到多个客户端，提供块级别的一写多读
 - 支持热升级。client端使用client-server架构，版本升级只需要更新server，无需业务停服，对io秒级影响
 
+**文件存储**
+- 支持多种存储后端，支持公有云、私有云部署
+- 支持多级缓存
+- 支持原子性rename
+- 支持多挂载
+- 元数据和数据节点弹性可扩展
 
+**Block Storage**
+Server:
+- Neutral node architecture. Use the central node to sense cluster nodes, load, capacity, and anomalies, and perform real-time scheduling and recovery of resources
+- Consistency protocol for Quorum mechanism. Better fault tolerance for abnormal conditions, faster recovery under abnormal conditions, and improved service availability while ensuring reliability
+- File pool. When the cluster is initialized, a file of a specified size is created to reduce the update overhead of file metadata during the IO process and reduce the IO delay.
+- IO paths are persisted once. For user io, most nodes in raft finish writing wal, and apply write to the cache to return
+- raft lightweight snapshot. Read and write operations are idempotent, and raft snapshots only need to save the file name, which has no effect on io
+- Snapshot upload to S3. Snapshots are stored to object storage that supports the S3 interface, and the number is not limited
 
+Client:
+- Striped design. Big io uses striping technology to shard on the client side to improve IO concurrency and allow more nodes to participate in IO processing
+- ApplyIndex read. The client reads with applyIndex, without the need to follow the consistency protocol, so that the read will not be blocked by the write, which greatly improves the read performance
+- Support multiple mounts. A file can be mounted to multiple clients, providing block-level write-once read-many
+- Support hot upgrade. The client side uses the client-server architecture, and the version upgrade only needs to update the server, without the need to stop the service, which has a second-level impact on io
 
-6. Curve技术架构是否存在短板？比如在可靠性、可用性、性能等方面？
+**File Storage**
+- Support multiple storage backends, support public cloud, private cloud deployment
+- Support multi-level cache
+- Support atomic rename
+- Support multiple mounts
+- Metadata and data nodes are elastically scalable
+
+**6. Curve技术架构是否存在短板？比如在可靠性、可用性、性能等方面？/ Are there any shortcomings in Curve's technical architecture? such as reliability, availability, performance, etc.**
+
+从架构上来说是没有的，从工程实践上来看还有很多可以优化的地方。比如bypass-kernel(spdk, rdma), curvefs一致性协议的快照优化等
+
+There is no such thing in terms of architecture, and there are still many places that can be optimized in terms of engineering practice. For example, bypass-kernel (spdk, rdma), snapshot optimization of curvefs consistency protocol, etc.
 
 7. Curve技术架构的演进方向是什么？对新硬件、新平台的支持有何规划？
 
