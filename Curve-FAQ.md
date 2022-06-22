@@ -549,7 +549,7 @@ Curve 的测试代码主要有以下几类：
 
 After finishing the development of your code, you should submit a pull request to master branch of CURVE and fill out a pull request template. The pull request will trigger the CI automatically, and the code will only be merged after passing the CI and being reviewed. The Jenkins username and password of CI is netease/netease. If the CI fails to run, you can login to the Jenkins platform to view the reason for the failure.
 
-For more detail, please refer to [[CONTRIBUTING](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md)](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md).
+For more detail, please refer to [CONTRIBUTING](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md).
 
 **2. 如何保证我贡献的代码质量符合Curve项目要求？/ How to ensure that the quality of the code I contribute meets the requirements of the Curve project**
 
@@ -561,14 +561,18 @@ please refer to [Coding style guides](https://github.com/opencurve/curve/blob/ma
 
 please refer to [Code coverage requirement](https://github.com/opencurve/curve/blob/master/README.md#code-coverage-requirement)
 
-3. 我贡献的代码如何才能被Curve社区merge？
+**3. 我贡献的代码如何才能被Curve社区merge？/ How can my contributed code be merged by the Curve community?**
 
+Please refer to the above two questions.
 
-4. 新手参与者该怎么逐步上手Curve项目？推荐路径是？
+**4. 新手参与者该怎么逐步上手Curve项目？推荐路径是什么？/ How should novice participants get started with the Curve project step by step? What is the recommended path?**
 
+可以先从标有 `good first issue` 的issue入手，这些issue比较独立，并且需求很明确。
 
-5. 除了提交代码给Curve项目外，我还能给Curve社区做哪些有意义的事情？
+You can start with the issues marked `good first issue`, which are relatively independent and have clear requirements.
 
+**5. 除了提交代码给Curve项目外，我还能给Curve社区做哪些有意义的事情？/ In addition to submitting code to the Curve project, what other meaningful things can I do for the Curve community?**
 
+参与Curve的各种版本测试，给Curve的微信公众号(OpenCurve)投稿，在[Curve论坛](https://ask.opencurve.io/)中提出问题或者回答用户问题，参与Curve社区的系列直播活动
 
-
+You can participate in various version tests of Curve, contribute articles to Curve's WeChat public account (OpenCurve), ask questions or answer user questions in the [Curve Forum](https://ask.opencurve.io/), and participate in the Curve community Series of live events.
