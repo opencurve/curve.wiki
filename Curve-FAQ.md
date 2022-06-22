@@ -190,19 +190,27 @@ The Curve community is currently promoting the improvement of the deployment and
 
 * Run the support command of CurveAdm to directly obtain technical support from the Curve team. For details, see [Obtaining Technical Support from the Curve Team](https://github.com/opencurve/curveadm/wiki/maintain-curve#获得-curve-团队技术支持)
 
-**6. Curve 是否支持物理机安装包方式的手工部署？**
+**6. Curve 是否支持物理机安装包方式的手工部署？/ Does Curve support manual deployment of physical machine installation packages?**
 
 目前通过 CurveAdm 部署的集群和客户端都是跑在 Docker 容器内，后续 CurveAdm 也将推出物理机安装插件，这个插件可以帮助我们将客户端部署在各类物理机上（服务端仍然会跑在容器内）。另外，如果目前你有这方面的需求，也可以使用我们的 [Ansible](https://github.com/opencurve/curve/blob/master/docs/cn/deploy.md) 部署方式，虽然该部署方式即将被废弃，但它仍然是有效的。
 
 当然了，如果你有部署方面的任何需求，都可以通过提交 Issue 或微信群沟通的方式告诉我们。
 
-**7. Curve 如何扩容？扩容是否会影响业务 IO？**
+Now, the clusters and clients deployed by CurveAdm are running in Docker containers. In the future, CurveAdm will also launch a physical machine installation plug-in. This plug-in can help us deploy clients on various physical machines (the server will still run in the container). ). In addition, if you currently have this need, you can also use our [Ansible](https://github.com/opencurve/curve/blob/master/docs/cn/deploy.md) deployment method, although this deployment method is about to be deprecated, it is still valid.
+
+Of course, if you have any deployment requirements, you can let us know by submitting an Issue or communicating in the WeChat group.
+
+**7. Curve 如何扩容？扩容是否会影响业务 IO？/ How does Curve scale out? Will capacity expansion affect IO?**
 
 你可以通过 CurveAdm 一键扩容集群，并且该操作并不影响业务 IO，详见[扩缩容](https://github.com/opencurve/curveadm/wiki/scale-curve)。
 
-**8. Curve 如何升级？升级过程中是否影响业务 IO？**
+You can scale out the cluster with one click through CurveAdm, and this operation does not affect IO. See [scaling](https://github.com/opencurve/curveadm/wiki/scale-curve) for details.
+
+**8. Curve 如何升级？升级过程中是否影响业务 IO？/ How to upgrade Curve? Does the upgrade process affect IO?**
 
 你可以通过 CurveAdm 一键升级集群服务，并且该操作并不影响业务 IO，详见[升级服务](https://github.com/opencurve/curveadm/wiki/upgrade-curve)。
+
+You can upgrade cluster services with one click through CurveAdm, and this operation does not affect IO. See [upgrading services](https://github.com/opencurve/curveadm/wiki/scale-curve) for details.
 
 **9. Curve 是否支持缩容？**
 
