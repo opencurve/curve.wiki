@@ -515,9 +515,25 @@ Curve itself has no special requirements for hardware, but to make good use of t
 
 ## 性能相关 @lxc
 
-1. Curve的性能指标是什么样的？
+**1. Curve的性能指标是什么样的？/ What does Curve's performance metrics look like?**
 
-2. Curve测试过哪些硬件规格下的性能？
+块存储：https://github.com/opencurve/curve/blob/master/CHANGELOG-1.2.md
+
+文件存储：release2.3测试之后更新数据
+
+Block Storage: https://github.com/opencurve/curve/blob/master/CHANGELOG-1.2.md
+
+File storage: update data after release2.3 test
+
+**2. Curve测试过哪些硬件规格下的性能？/ What hardware specifications Curve has tested for performance?**
+
+块存储：HDD、Sata SSD、NVME
+
+文件存储：元数据 Sata SSD; 数据 S3
+
+Block Storage: HDD, Sata SSD, NVME
+
+File Storage: Metadata Sata SSD; Data S3
 
 3. Curve的性能相比Ceph高不少是怎么做到的？
 
