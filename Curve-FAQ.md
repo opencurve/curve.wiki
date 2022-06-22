@@ -571,19 +571,19 @@ For more information, please refer to the [roadmap](https://github.com/opencurve
 ## 云原生数据库相关 @xcj
 1. Curve支持云原生数据库的架构是什么样的（以polardb for pg为例）？
 
-Curve支持云原生数据库的架构，采用curvebs + polarfs + pg的架构，即使用curve块存储作为底层存储引擎，在上面通过对接polarfs提供高性能文件接口（这部分对接工作开源在这个仓库 https://github.com/opencurve/PolarDB-FileSystem/tree/curvebs_sdk_devio），从而支持polardb for pg等基于共享存储的云原生数据库场景。
+Curve支持云原生数据库的架构，采用curvebs + polarfs + pg的架构，即使用curve块存储作为底层存储引擎，在此之上通过对接polarfs提供高性能文件接口（这部分对接工作开源在这个仓库 https://github.com/opencurve/PolarDB-FileSystem/tree/curvebs_sdk_devio ），从而支持运行polardb for pg等基于共享存储的云原生数据库。
 
 2. Curve在云原生数据库场景下的性能表现如何？有无相关指标数据？
 
-目前curve块存储在云原生数据库场景下，从初步性能测试来看，写性能达到800~900us的时延，读性能可以达到200~300us的时延。
+目前curve块存储在云原生数据库场景下，从初步性能测试来看，写性能达到800至900us的时延，读性能可以达到200至300us的时延。
 
 3. Curve是否可以作为其他云原生数据库的存储底座？
 
-curvebs + pfs的方案，作为云原生数据库的存储底层，是比较通用的方案，是可以作为其他云原生数据库的存储底座的。
+curvebs + polarfs的方案，作为云原生数据库的存储底层，是比较通用的方案，可以作为其他云原生数据库的存储底座的。
 
 4. Curve是否可以作为kafka、redis、Elastic Search等中间件的存储底座？
 
-curvebs + pfs作为存储底层，同样可以提供作为kafka、redis、Elastic Search等中间件的存储底座，但是相应的，类比与云原生数据库至于mysql和pgsql，需要对这些组件的底层进行一定的改造适配。
+curvebs + polarfs作为存储底层，同样可以提供作为kafka、redis、Elastic Search等中间件的存储底座，但是相应的，类比与云原生数据库之于mysql和pgsql，需要对这些组件的底层进行一定的适配改造。
 
 ## 开发测试相关
 
