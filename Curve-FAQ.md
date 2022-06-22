@@ -150,11 +150,13 @@ In particular, we have certain requirements for the system kernel, please refer 
 
 > 这部分不是很清楚，包括 CurveBS/CurveFS，麻烦 @lxc @wp 帮忙指导或补充下
 
-**3. Curve 的部署工具是什么？有无指导手册？**
+**3. Curve 的部署工具是什么？有无指导手册？/ What is the deployment tools for Curve? Is there an instruction manual?**
 
 为了提高 Curve 系统的易用性，我们特地开发了部署运维工具 [CurveAdm](https://github.com/opencurve/curveadm)，目前 CurveAdm 具备完善的 [WiKi](https://github.com/opencurve/curveadm/wiki) 主页，你可以在 WiKi 中找到部署 [CurveBS](https://github.com/opencurve/curveadm/wiki/curvebs-cluster-deployment)/[CurveFS](https://github.com/opencurve/curveadm/wiki/curvefs-cluster-deployment) 的详细步骤。后续，我们还会在 Curve 论坛中推出 [SOP (Standard Operation Procedure)](https://ask.opencurve.io/t/topic/49) 系列教程，来帮助大家更好地使用 Curve，敬请期待。
 
-**4. Curve 运维排障工具有哪些？如命令行、dashboard、监控系统等？**
+In order to improve the usability of the Curve system, we have specially developed the deployment operation and maintenance tool [CurveAdm](https://github.com/opencurve/curveadm). Currently, CurveAdm has a complete [WiKi](https://github.com/opencurve/curveadm/wiki) homepage. You can find the detailed steps for deploying CurveBS/CurveFS in WiKi. In the future, we will also launch a series of [SOP (Standard Operation Procedure)](https://ask.opencurve.io/t/topic/49) tutorials in the Curve forum to help you use Curve better, so stay tuned.
+
+**4. Curve 运维排障工具有哪些？如命令行、dashboard、监控系统等？/ What are the Curve O&M troubleshooting tools? Such as command line, dashboard, monitoring system, etc.**
 
 Curve 的运维排障工具主要分为以为 3 大类：
 
