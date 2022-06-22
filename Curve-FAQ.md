@@ -221,8 +221,13 @@ Curve 目前并不支持 rook，但适配 rook 已经考虑纳入 Curve 的 road
 
 
 ## 架构相关 @lxc
-1. Curve的部署架构是什么样的？我能把Curve用在哪些基础设施场景？
+1. Curve的部署架构是什么样的？我能把Curve用在哪些基础设施场景？/ What is the deployment architecture of Curve? What infrastructure scenarios can I use Curve for?
+
 参考[关于Curve](https://github.com/opencurve/curve/wiki/Curve-FAQ#%E5%85%B3%E4%BA%8Ecurve)的问题1：`Curve是什么？`
+
+Refer to Question 1 of [About Curve](https://github.com/opencurve/curve/wiki/Curve-FAQ#%E5%85%B3%E4%BA%8Ecurve): `What is Curve? `
+
+
 
 2. Curve支持的业务场景有哪些？
 
