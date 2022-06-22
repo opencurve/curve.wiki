@@ -213,13 +213,13 @@ When a major version is released, x increases by 1. The so-called major version 
 
 **2、Curve目前的稳定版本是哪个？如何找到最新的稳定版？/ Which is the current stable version of Curve? How to find the latest stable version?**
 
-当前的稳定版为V1.2.4版本，https://github.com/opencurve/curve/releases/tag/v1.2.4。
+当前的稳定版为V1.2.4版本，https://github.com/opencurve/curve/releases/tag/v1.2.4
 
-最新的稳定版可以去release页面查找，https://github.com/opencurve/curve/releases。
+最新的稳定版可以去release页面查找，https://github.com/opencurve/curve/releases
 
-The current stable version is V1.2.4, https://github.com/opencurve/curve/releases/tag/v1.2.4.
+The current stable version is V1.2.4, https://github.com/opencurve/curve/releases/tag/v1.2.4
 
-The latest stable version can be found on the release page, https://github.com/opencurve/curve/releases.
+The latest stable version can be found on the release page, https://github.com/opencurve/curve/releases
 
 **3、Curve 1.x和2.x版本的区别是什么？/ What is the difference between Curve 1.x and 2.x versions?**
 
@@ -236,10 +236,11 @@ There is no commercial version of Curve for the time being, and there is no deve
 **5、Curve块存储和文件存储的版本是独立发布的吗？如何获取两者的发行版？/ Are the versions of Curve block storage and file storage released independently? How can I get the distributions of both?**
 
 2.x版本之前，Curve只有块存储。
-从2.X之后，Curve块存储和文件存储会使用统一的版本号，在同一个release发布。发行版可在https://github.com/opencurve/curve/releases获取。
+从2.X之后，Curve块存储和文件存储会使用统一的版本号，在同一个release发布。发行版可在 https://github.com/opencurve/curve/releases 获取。
 
 Before version 2.x, Curve only had block storage.
-After 2.X, Curve block storage and file storage will use a unified version number and release in the same release. Releases are available at https://github.com/opencurve/curve/releases.
+After 2.X, Curve block storage and file storage will use a unified version number and release in the same release. Releases are available at 
+ https://github.com/opencurve/curve/releases
 
 **6、我改了Curve代码，如何发布自己的版本？/ I changed the Curve code, how do I release my own version?**
 
@@ -299,9 +300,9 @@ The version released by Curve supports Debian 9 and above, and CentOs 8 and abov
 
 **8、Curve是否可以在ARM64平台运行？相关版本如何获取？/ Can Curve run on ARM64 platform? How to get the relevant version?**
 
-https://github.com/opencurve/curve/tree/arm64，这个分支有Curve的对ARM64平台的支持。
+https://github.com/opencurve/curve/tree/arm64 ，这个分支有Curve的对ARM64平台的支持。
 
-https://github.com/opencurve/curve/tree/arm64, this branch has Curve's support for the ARM64 platform.
+https://github.com/opencurve/curve/tree/arm64 , this branch has Curve's support for the ARM64 platform.
 
 **9、Curve除了AMD64、ARM64平台之外，还支持哪些CPU架构的平台？/ In addition to AMD64 and ARM64 platforms, what CPU architecture platforms does Curve support?**
 
