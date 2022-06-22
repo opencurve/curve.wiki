@@ -164,7 +164,13 @@ Curve 的运维排障工具主要分为以为 3 大类：
 * Prometheus：Curve 提供一整套完整的 metric 体系，由 Prometheus 采集，最终由 Grafana 面板展示，详见[监控体系](https://github.com/opencurve/curve/blob/master/docs/cn/monitor.md)
 * CurveAdm: CurveAdm 目前正在尝试提供高级的 troubleshooting 工具，详见 [CurveAdm 常见运维操作](https://github.com/opencurve/curveadm/wiki/maintain-curve)
 
-**5. 如果我在部署或运维过程中遇到了无法解决的问题，如何获取 Curve 社区的支持？**
+Curve's operation and maintenance troubleshooting tools are mainly divided into three categories:
+
+* Curve's own supporting O&M tools: [curve_ops_tool](https://github.com/opencurve/curve/blob/master/docs/cn/curve_ops_tool.md) of CurveBS and [curvefs_tool](https://github.com/opencurve/curve/tree/master/curvefs/src/tools#readme) of CurveFS
+* Prometheus: Curve provides a complete set of metric systems, which are collected by Prometheus and finally displayed on the Grafana panel. See [Monitoring System](https://github.com/opencurve/curve/blob/master/docs/cn/monitor.md) for details
+* CurveAdm: CurveAdm is currently trying to provide advanced troubleshooting tools, see [CurveAdm common operation and maintenance operations](https://github.com/opencurve/curveadm/wiki/maintain-curve)
+
+**5. 如果我在部署或运维过程中遇到了无法解决的问题，如何获取 Curve 社区的支持？/ How can I get support from the Curve community if I encounter an unsolvable problem during deployment or O&M?**
 
 Curve 社区目前正在推动完善部署运维工具 CurveAdm，我们的目标是用户部署运维零问题，为了实现这一目标，后续 CurveAdm 将推出一系列优化改进措施，如错误状态码、完善的环境检测等。当然了，在当前状态下，你如果在部署运维过程中遇到了无法解决的问题，可以通过以下三种方式中的任一一种来获取帮助：
 
@@ -174,6 +180,15 @@ Curve 社区目前正在推动完善部署运维工具 CurveAdm，我们的目�
 <img src="https://raw.githubusercontent.com/opencurve/curve/master/docs/images/curve-wechat.jpeg" width="300" height="300">
 
 * 运行 CurveAdm 的 `support` 命令直接获取 Curve 团队技术支持，详见[获得 Curve 团队技术支持](https://github.com/opencurve/curveadm/wiki/maintain-curve#获得-curve-团队技术支持)
+
+The Curve community is currently promoting the improvement of the deployment and operation and maintenance tool CurveAdm. Our goal is to eliminate user deployment and operation and maintenance problems. In order to achieve this goal, CurveAdm will introduce a series of optimization and improvement measures in the future, such as error status codes and perfect environment detection. Of course, in the current state, if you encounter an unsolvable problem during deployment and operation, you can get help in any of the following three ways:
+
+* Submit relevant issues on the [Curve](https://github.com/opencurve/curveadm) or [CurveAdm](https://github.com/opencurve/curveadm) homepage
+* Add a WeChat group by scanning the QR code below, and get in touch with us in the WeChat group
+
+<img src="https://raw.githubusercontent.com/opencurve/curve/master/docs/images/curve-wechat.jpeg" width="300" height="300">
+
+* Run the support command of CurveAdm to directly obtain technical support from the Curve team. For details, see [Obtaining Technical Support from the Curve Team](https://github.com/opencurve/curveadm/wiki/maintain-curve#获得-curve-团队技术支持)
 
 **6. Curve 是否支持物理机安装包方式的手工部署？**
 
