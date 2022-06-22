@@ -134,12 +134,17 @@ Curve's vision: to build Curve into an open source cloud-native distributed stor
 
 ## 部署运维相关
 
-**1. Curve 部署的最低配置是什么？**
+**1. Curve 部署的最低配置是什么？/ What is the minimum requirements for deploy curve cluster?**
 
 你只需要拥有一台机器，就可以部署体验我们的 Curve 系统，当然了，这仅限于体验我们 Curve 系统的特性，如果你需要进行性能测试或部署线上环境，请参考我们以下 Curve 生产环境的推介配置。
 
 特别地，我们对系统内核有一定的要求，请参考以下文档确保操作系统的内核版本满足要求：
 * [软硬件环境需求](https://github.com/opencurve/curveadm/wiki/install-curveadm#软硬件环境需求)
+
+You only need one machine to deploy and experience our curve system. Of course, this is only for experiencing the features of our curve system. If you need to perform performance testing or deploy in online environment, please refer to our curve production environment recommended configuration.
+
+In particular, we have certain requirements for the system kernel, please refer to the following documents to ensure that the kernel version of the operating system meets the requirements:
+* [software&hardware requirements](https://github.com/opencurve/curveadm/wiki/install-curveadm#软硬件环境需求)
 
 **2. Curve 生产环境的推荐配置是什么？**
 
