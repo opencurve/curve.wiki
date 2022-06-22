@@ -146,9 +146,45 @@ You only need one machine to deploy and experience our curve system. Of course, 
 In particular, we have certain requirements for the system kernel, please refer to the following documents to ensure that the kernel version of the operating system meets the requirements:
 * [software&hardware requirements](https://github.com/opencurve/curveadm/wiki/install-curveadm#软硬件环境需求)
 
-**2. Curve 生产环境的推荐配置是什么？**
+**2. Curve 生产环境的推荐配置是什么？/ What is the recommended configuration for Curve production environment?*
 
-> 这部分不是很清楚，包括 CurveBS/CurveFS，麻烦 @lxc @wp 帮忙指导或补充下
+针对 CurveBS, 我们将从以下几个部分给我出我们的推介配置：
+
+* 数据盘磁盘：
+   * 尽可能保证每个 chunkserver 服务单独拥有一块 SSD
+   * 关闭数据盘缓存
+   * 磁盘调度策略，SSD 盘 noop，HDD 盘 deadline
+
+* 数据盘 raid 卡配置：
+  * 数据盘全部为 JBOD 模式
+  * RAID 卡关闭 consistent check
+  * RAID卡缓存策略：WriteThrough
+
+* 操作系统设置：
+  * 系统允许的最大 fd 数量建议设为 10000000
+  * 单个进程允许的最大 fd 数量，不要低于 2500000
+  * 调整 mmap 数量，建议调整为 5642720
+
+针对 CurveFS，我们推介给元数据服务 MetaServer 分配 3 台服务器，每台服务器运行 4 个 MetaServer，每个 MetaServer 尽可能拥有一块单独的 SSD。
+
+For CurveBS, we will give me our recommended configuration from the following sections:
+
+* Data disk disk:
+    * As much as possible, ensure that each chunkserver service has a separate SSD
+    * Turn off the data disk cache
+    * Disk scheduling policy, SSD disk noop, HDD disk deadline
+
+* Data disk raid card configuration:
+   * All data disks are in JBOD mode
+   * RAID card off consistent check
+   * RAID card cache policy: WriteThrough
+
+* Operating system settings:
+   * The maximum number of fds allowed by the system is recommended to be set to 10000000
+   * The maximum number of fds allowed by a single process, not less than 2500000
+   * Adjust the number of mmap, it is recommended to adjust to 5642720
+
+For CurveFS, we recommend to allocate 3 servers to the metadata service MetaServer, each server runs 4 MetaServers, and each MetaServer has a separate SSD as much as possible.
 
 **3. Curve 的部署工具是什么？有无指导手册？/ What is the deployment tools for Curve? Is there an instruction manual?**
 
