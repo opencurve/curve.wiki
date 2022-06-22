@@ -228,14 +228,35 @@ Curve 目前并不支持 rook，但适配 rook 已经考虑纳入 Curve 的 road
 Refer to Question 1 of [About Curve](https://github.com/opencurve/curve/wiki/Curve-FAQ#%E5%85%B3%E4%BA%8Ecurve): `What is Curve? `
 
 
+**2. Curve支持的业务场景有哪些？/ What are the business scenarios supported by Curve**
 
-2. Curve支持的业务场景有哪些？
+参考[关于Curve](https://github.com/opencurve/curve/wiki/Curve-FAQ#%E5%85%B3%E4%BA%8Ecurve)的问题1：`Curve是什么？`
 
-3. Curve的技术架构是什么样的？Curve块存储和文件存储的技术架构有何区别？
+Refer to Question 1 of [About Curve](https://github.com/opencurve/curve/wiki/Curve-FAQ#%E5%85%B3%E4%BA%8Ecurve): `What is Curve? `
 
-4. Curve和Ceph的技术架构区别是什么？
+**3. Curve的技术架构是什么样的？Curve块存储和文件存储的技术架构有何区别？/ What is the technical architecture of Curve? What is the difference between the technical architecture of Curve block storage and file storage?**
+
+[CurveBS架构](https://github.com/opencurve/curve-meetup-slides/blob/main/2020/1030-Curve%E8%AE%BE%E8%AE%A1%E8%A6%81%E7%82%B9-%E7%BD%91%E6%98%93%E6%95%B0%E5%B8%86-%E6%9D%8E%E5%B0%8F%E7%BF%A0.pdf)
+
+[CurveFS架构](https://github.com/opencurve/curve/blob/master/docs/cn/curvefs_architecture.md)
+
+CurveBS的架构和CurveFS的架构是类似的。CurveBS可以作为CurveFS的后端，用于存储文件数据。
+
+[CurveBS Architecture](https://github.com/opencurve/curve-meetup-slides/blob/main/2020/1030-Curve%E8%AE%BE%E8%AE%A1%E8%A6%81%E7%82%B9-%E7%BD%91%E6%98%93%E6%95%B0%E5%B8%86-%E6%9D%8E%E5%B0%8F%E7%BF%A0.pdf)
+
+[CurveFS Architecture](https://github.com/opencurve/curve/blob/master/docs/cn/curvefs_architecture.md)
+
+The architecture of CurveBS is similar to that of CurveFS. CurveBS can be used as the backend of CurveFS ​​to store file data.
+
+**4. Curve和Ceph的技术架构区别是什么？/ What is the difference between the technical architecture of Curve and Ceph**
+
+架构上主要的区别有两个：一个是数据放置方面，Curve由中心节点选择，Ceph使用哈希算法计算得出；另一个多副本一致性方面，Curve使用Quorum机制协议，Ceph使用强一致协议.其他功能和实现上（客户端支持热升级、快照、文件元数据、数据节点使用的文件系统等等）的区别还有很多，建议阅读对比[Curve](https://github.com/opencurve/curve/blob/master/README.md#design-documentation)和Ceph的设计文档。
+
+There are two main differences in architecture: one is data placement, Curve is selected by the central node, and Ceph uses a hash algorithm to calculate; the other is multi-copy consistency, Curve uses the Quorum mechanism protocol, and Ceph uses a strong consensus protocol.There are many differences in other functions and implementations (Client supports hot upgrade
+, snapshots, file metadata, file systems used by data nodes, etc.), it is recommended to read the comparison [Curve](https://github.com/opencurve/curve/blob/master/ README.md#design-documentation) and Ceph's design documentation.
 
 5. Curve技术架构的先进性体现在哪里？
+
 
 6. Curve技术架构是否存在短板？比如在可靠性、可用性、性能等方面？
 
