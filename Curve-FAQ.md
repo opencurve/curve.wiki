@@ -253,9 +253,27 @@ The architecture of CurveBS is similar to that of CurveFS. CurveBS can be used a
 架构上主要的区别有两个：一个是数据放置方面，Curve由中心节点选择，Ceph使用哈希算法计算得出；另一个多副本一致性方面，Curve使用Quorum机制协议，Ceph使用强一致协议.其他功能和实现上（客户端支持热升级、快照、文件元数据、数据节点使用的文件系统等等）的区别还有很多，建议阅读对比[Curve](https://github.com/opencurve/curve/blob/master/README.md#design-documentation)和Ceph的设计文档。
 
 There are two main differences in architecture: one is data placement, Curve is selected by the central node, and Ceph uses a hash algorithm to calculate; the other is multi-copy consistency, Curve uses the Quorum mechanism protocol, and Ceph uses a strong consensus protocol.There are many differences in other functions and implementations (Client supports hot upgrade
-, snapshots, file metadata, file systems used by data nodes, etc.), it is recommended to read the comparison [Curve](https://github.com/opencurve/curve/blob/master/ README.md#design-documentation) and Ceph's design documentation.
+, snapshots, file metadata, file systems used by data nodes, etc.), it is recommended to read the comparison [Curve](https://github.com/opencurve/curve/blob/master/README.md#design-documentation) and Ceph's design documentation.
 
-5. Curve技术架构的先进性体现在哪里？
+**5. Curve技术架构的先进性体现在哪里？/ Where is the advanced nature of Curve's technical architecture reflected?**
+
+**块存储**
+
+服务端：
+- 中性化节点架构。利用中心节点感知集群节点和负载、容量、异常，进行资源的实时调度与恢复
+- Quorum机制的一致性协议。异常情况容错更优异，在异常情况下恢复较快，保证可靠性的同时，提高服务可用性
+- 文件池。集群初始化时，创建指定大小的文件，降低IO过程中文件元数据的更新开销，降低IO延迟
+- IO路径一次持久化。对于用户io, raft中大多数节点写完wal, apply写入缓存即可返回
+- raft轻量级快照。读写操作是幂等的，raft快照只需要保存文件名，对io无影响
+- 快照上传S3。快照存储到支持S3接口的对象存储，不限制数量
+
+客户端：
+- 条带化设计。大io使用条带化技术，在客户端进行分片，提高IO的并发度，让更多的节点参与IO处理
+- ApplyIndex读。客户端带着applyIndex读，无需走一致性协议，使的读不会被写阻塞，极大的提高了读性能
+- 支持多挂载。一个文件可以挂载到多个客户端，提供块级别的一写多读
+- 支持热升级。client端使用client-server架构，版本升级只需要更新server，无需业务停服，对io秒级影响
+
+
 
 
 6. Curve技术架构是否存在短板？比如在可靠性、可用性、性能等方面？
