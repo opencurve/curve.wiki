@@ -198,7 +198,7 @@ Curve 支持计算存储混合部署。
 
 Curve 目前并不支持 rook，但适配 rook 已经考虑纳入 Curve 的 roadmap 中。关于 K8S 部署，目前 Curve 已提供相应的 CSI，包括 [curvebs-csi](https://github.com/opencurve/curve-csi) 和 [curvefs-csi](https://github.com/h0hmj/curvefs-csi)，而服务端加入 K8S 也在 Curve 的开发计划当中（云原生是 Curve 重要的定位之一，后续会在该领域投入更多精力）。
 
-## 版本发布及打包相关 @chenwei
+## 版本发布及打包相关
 **1、Curve版本发布周期是什么样的？版本号是如何定义的？/ What is the release cycle of Curve version? How is the version number defined?**
 
 Curve按照每3个月发布一个版本的节奏发布。
@@ -311,7 +311,7 @@ https://github.com/opencurve/curve/tree/arm64 , this branch has Curve's support 
 Other CPU architecture platforms have not been tested. If you are interested, you can help test other CPU architecture platforms.
 
 
-## 架构相关 @lxc
+## 架构相关
 **1. Curve的部署架构是什么样的？我能把Curve用在哪些基础设施场景？/ What is the deployment architecture of Curve? What infrastructure scenarios can I use Curve for?**
 
 参考[关于Curve](https://github.com/opencurve/curve/wiki/Curve-FAQ#%E5%85%B3%E4%BA%8Ecurve)的问题1：`Curve是什么？`
@@ -412,11 +412,11 @@ There is no such thing in terms of architecture, and there are still many places
 You can refer to the [roadmap](https://github.com/opencurve/curve/wiki/Roadmap)
 
 
-## 功能相关 @lxc & @wp
+## 功能相关
 
 **1. Curve的功能清单在哪里可以看到？ / Where can I find a list of Curve's features?**
 
-- https://github.com/opencurve/curve/wiki/Feature-list  @lxc 待补充内容（中英双语版本）
+- https://github.com/opencurve/curve/wiki/Feature-list
 
 **2. Curve是否可以对接kubevirt？ / Can Curve be used by kubevirt?**
 
@@ -444,7 +444,7 @@ Curve支持块存储、文件存储，不支持对象存储（基于文件存储
 
 Curve supports block storage and file storage, but does not support object storage (the S3 protocol interface based on file storage extension is planned).
 
-**6. Curve是否支持客户端缓存？缓存的可靠性、数据一致性如何保证？ / Does Curve support client-side caching? How to ensure cache reliability and data consistency?** @lxc 确认答复是否准确
+**6. Curve是否支持客户端缓存？缓存的可靠性、数据一致性如何保证？ / Does Curve support client-side caching? How to ensure cache reliability and data consistency?**
 
 CurveBS块存储不支持客户端缓存，服务端缓存可以理解为是文件系统的pagecache。
 
@@ -471,7 +471,7 @@ The wal file of the CurveBS chunkserver can be saved to a high-performance disk 
 
 Currently not supported, related functions are already in the development plan.
 
-**9. Curve是否支持存储池扩容？是否支持缩容？ / Does Curve support storage pool scale-out? Does it support scale-in?** @lxc  确认答复是否正确
+**9. Curve是否支持存储池扩容？是否支持缩容？ / Does Curve support storage pool scale-out? Does it support scale-in?**
 
 支持存储池扩容，暂不支持缩容。
 
@@ -548,7 +548,7 @@ Curve 的测试代码主要有以下几类：
 
 我们欢迎大家给 Curve 社区做任何贡献，包括但不限于代码、文档、issue。如果你的贡献有涉及代码的修改，我们希望你能补充这部分代码所涉及的单元测试，并尽可能地提高测试的覆盖率，将其保持在 `85%` 以上（当你提交相关 PR 触发我们的 CI 时，我们会自动统计代码的覆盖率，你可以通过此来校正覆盖率）。
 
-## 如何贡献代码 @lxc
+## 如何贡献代码
 
 **1. 我想给Curve贡献代码，需要提前完成哪些准备工作？/ I want to contribute code to Curve, what preparations need to be done in advance**
 
