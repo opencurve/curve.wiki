@@ -258,7 +258,9 @@ There are two main differences in architecture: one is data placement, Curve is 
 **5. Curve技术架构的先进性体现在哪里？/ Where is the advanced nature of Curve's technical architecture reflected?**
 
 **块存储**
+
 服务端：
+
 - 中性化节点架构。利用中心节点感知集群节点和负载、容量、异常，进行资源的实时调度与恢复
 - Quorum机制的一致性协议。异常情况容错更优异，在异常情况下恢复较快，保证可靠性的同时，提高服务可用性
 - 文件池。集群初始化时，创建指定大小的文件，降低IO过程中文件元数据的更新开销，降低IO延迟
@@ -267,12 +269,14 @@ There are two main differences in architecture: one is data placement, Curve is 
 - 快照上传S3。快照存储到支持S3接口的对象存储，不限制数量
 
 客户端：
+
 - 条带化设计。大io使用条带化技术，在客户端进行分片，提高IO的并发度，让更多的节点参与IO处理
 - ApplyIndex读。客户端带着applyIndex读，无需走一致性协议，使的读不会被写阻塞，极大的提高了读性能
 - 支持多挂载。一个文件可以挂载到多个客户端，提供块级别的一写多读
 - 支持热升级。client端使用client-server架构，版本升级只需要更新server，无需业务停服，对io秒级影响
 
 **文件存储**
+
 - 支持多种存储后端，支持公有云、私有云部署
 - 支持多级缓存
 - 支持原子性rename
@@ -280,7 +284,9 @@ There are two main differences in architecture: one is data placement, Curve is 
 - 元数据和数据节点弹性可扩展
 
 **Block Storage**
+
 Server:
+
 - Neutral node architecture. Use the central node to sense cluster nodes, load, capacity, and anomalies, and perform real-time scheduling and recovery of resources
 - Consistency protocol for Quorum mechanism. Better fault tolerance for abnormal conditions, faster recovery under abnormal conditions, and improved service availability while ensuring reliability
 - File pool. When the cluster is initialized, a file of a specified size is created to reduce the update overhead of file metadata during the IO process and reduce the IO delay.
@@ -289,6 +295,7 @@ Server:
 - Snapshot upload to S3. Snapshots are stored to object storage that supports the S3 interface, and the number is not limited
 
 Client:
+
 - Striped design. Big io uses striping technology to shard on the client side to improve IO concurrency and allow more nodes to participate in IO processing
 - ApplyIndex read. The client reads with applyIndex, without the need to follow the consistency protocol, so that the read will not be blocked by the write, which greatly improves the read performance
 - Support multiple mounts. A file can be mounted to multiple clients, providing block-level write-once read-many
@@ -307,9 +314,11 @@ Client:
 
 There is no such thing in terms of architecture, and there are still many places that can be optimized in terms of engineering practice. For example, bypass-kernel (spdk, rdma), snapshot optimization of curvefs consistency protocol, etc.
 
-7. Curve技术架构的演进方向是什么？对新硬件、新平台的支持有何规划？
+**7. Curve技术架构的演进方向是什么？对新硬件、新平台的支持有何规划？/ What is the evolution direction of Curve's technical architecture? What are the plans for support for new hardware and new platforms?**
 
+可以参考[roadmap](https://github.com/opencurve/curve/wiki/Roadmap_CN)
 
+You can refer to the [roadmap](https://github.com/opencurve/curve/wiki/Roadmap)
 
 
 ## 功能相关 @lxc & @wp
