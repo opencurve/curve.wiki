@@ -607,31 +607,36 @@ For more information, please refer to the [roadmap](https://github.com/opencurve
 ## 云原生数据库相关
 1. Curve支持云原生数据库的架构是什么样的（以polardb for pg为例）？
 
-Curve支持云原生数据库的架构，采用curvebs + polarfs + pg的架构，即使用curve块存储作为底层存储引擎，在此之上通过对接polarfs提供高性能文件接口（这部分对接工作开源在这个仓库 https://github.com/opencurve/PolarDB-FileSystem/tree/curvebs_sdk_devio ），从而支持运行polardb for pg等基于共享存储的云原生数据库。
+Curve支持云原生数据库的架构方式是采用了curvebs + polarfs + pg的架构，即使用curve块存储作为底层存储引擎，在此之上通过适配polarfs提供高性能文件接口（这部分工作开源在这个仓库 https://github.com/opencurve/PolarDB-FileSystem/tree/curvebs_sdk_devio ），从而支持运行polardb for pg等基于共享存储的云原生数据库。
+
+What is the architecture of Curve supporting cloud native database (take polardb for pg as an example)?
+
+Curve supports cloud native database architecture by using curvebs + polarfs + pg architecture, that is, using curve block storage as the underlying storage engine, on top of which it provides a high-performance file interface by adapting polarfs (this part of the work is open source in this warehouse https://github.com/opencurve/PolarDB-FileSystem/tree/curvebs_sdk_devio ), which supports running cloud-native databases based on shared storage such as polardb for pg.
 
 2. Curve在云原生数据库场景下的性能表现如何？有无相关指标数据？
 
-目前curve块存储在云原生数据库场景下，从初步性能测试来看，写性能达到800至900us的时延，读性能可以达到200至300us的时延。
+curvebs在云原生数据库场景下，从初步性能测试来看，写性能达到800至900us的时延，读性能可以达到200至300us的时延。
+
+How does Curve perform in cloud native database scenarios? Is there any relevant indicator data?
+
+In the cloud native database scenario of curvebs, from the preliminary performance test, the write performance can reach a latency of 800 to 900us, and the read performance can reach a latency of 200 to 300us.
 
 3. Curve是否可以作为其他云原生数据库的存储底座？
 
 curvebs + polarfs的方案，作为云原生数据库的存储底层，是比较通用的方案，可以作为其他云原生数据库的存储底座的。
 
+Can Curve be used as a storage base for other cloud-native databases?
+
+The solution of curvebs + polarfs, as the storage bottom layer of cloud-native databases, is a relatively general solution and can be used as a storage base for other cloud-native databases.
+
 4. Curve是否可以作为kafka、redis、Elastic Search等中间件的存储底座？
 
 curvebs + polarfs作为存储底层，同样可以提供作为kafka、redis、Elastic Search等中间件的存储底座，但是相应的，类比与云原生数据库之于mysql和pgsql，需要对这些组件的存储层进行一定的适配改造。
 
-1. What is the architecture of Curve supporting cloud native database (take polardb for pg as an example)?
-Curve supports the architecture of cloud-native databases and adopts the architecture of curvebs + polarfs + pg, that is, uses curve block storage as the underlying storage engine, and provides a high-performance file interface by docking with polarfs (this part of the docking work is open source in this repository https: //github.com/opencurve/PolarDB-FileSystem/tree/curvebs_sdk_devio ), which supports running cloud-native databases based on shared storage such as polardb for pg.
-
-How does Curve perform in cloud native database scenarios? Is there any relevant indicator data?
-Currently, curve blocks are stored in a cloud-native database scenario. According to preliminary performance tests, the write performance can reach a latency of 800 to 900us, and the read performance can reach a latency of 200 to 300us.
-
-Can Curve be used as a storage base for other cloud-native databases?
-The solution of curvebs + polarfs, as the storage bottom layer of cloud-native databases, is a relatively general solution and can be used as a storage base for other cloud-native databases.
-
 Can Curve be used as a storage base for middleware such as kafka, redis, and Elastic Search?
-As the storage bottom layer, curvebs + polarfs can also provide a storage base for middleware such as kafka, redis, Elastic Search, etc., but correspondingly, the analogy with cloud native database to mysql and pgsql requires certain adaptation to the bottom layer of these components Retrofit.
+
+As the storage bottom layer, curvebs + polarfs can also provide a storage base for middleware such as kafka, redis, and Elastic Search, but correspondingly, analogy with cloud native databases for mysql and pgsql, the storage layer of these components needs to be retrofit.
+
 
 ## 开发测试相关
 
