@@ -581,7 +581,7 @@ Curve支持云原生数据库的架构，采用curvebs + polarfs + pg的架构�
 
 ## 开发测试相关
 
-**1. Curve 编译环境怎么搭建？**
+**1. Curve 编译环境怎么搭建？/ How to build the Curve compilation environment?**
 
 关于 CurveBS 编译环境的搭建，可参考[编译环境搭建](https://github.com/opencurve/curve/blob/master/docs/cn/build_and_run.md)，文档中提供了物理机和 Docker 两种编译方式。
 
@@ -595,11 +595,25 @@ Curve支持云原生数据库的架构，采用curvebs + polarfs + pg的架构�
 * [Makefile for CurveBS](https://github.com/opencurve/curve/blob/master/Makefile)
 * [Makefile for CurveFS](https://github.com/opencurve/curve/blob/master/curvefs/Makefile)
 
-**2. Curve 开发环境怎么搭建？我想调试 Curve 代码，怎么部署一套最小规模的开发集群？**
+For the construction of the CurveBS compilation environment, please refer to Compilation Environment Construction. The documentation provides two compilation methods: physical machine and Docker.
+
+As for CurveFS, we are iterating rapidly. Currently, we have provided two compilation methods: physical machine and Docker, but the corresponding documents are still being perfected, but you can find the information you need in the following two directories:
+
+[CurveFS home directory](https://github.com/opencurve/curve/tree/master/curvefs)
+[CurveFS Docker Directory](https://github.com/opencurve/curve/tree/master/curvefs/docker)
+
+It should be noted that we provide a Makefile for the physical machine compilation environment. You can use this to quickly compile and mirror images for testing. You can view the corresponding Makefile to familiarize yourself with related uses:
+
+[Makefile for CurveBS](https://github.com/opencurve/curve/blob/master/Makefile)
+[Makefile for CurveFS](https://github.com/opencurve/curve/blob/master/curvefs/Makefile)
+
+**2. Curve 开发环境怎么搭建？我想调试 Curve 代码，怎么部署一套最小规模的开发集群？/ How to build the Curve development environment? I want to debug Curve code, how do I deploy a minimal development cluster?**
 
 你可以参考以上搭建一个编译环境，并使用 [CurveAdm](https://github.com/opencurve/curveadm) 部署一个单机器的集群。
 
-**3. Curve 测试代码有哪些类型？我如果要给 Curve 贡献代码，需要补充哪些测试用例或测试代码？**
+You can refer to the above to build a compilation environment and use [CurveAdm](https://github.com/opencurve/curveadm) to deploy a single-machine cluster.
+
+**3. Curve 测试代码有哪些类型？我如果要给 Curve 贡献代码，需要补充哪些测试用例或测试代码？/ What are the types of Curve test codes? If I want to contribute code to Curve, what test cases or test code do I need to add?**
 
 Curve 的测试代码主要有以下几类：
 
@@ -608,6 +622,14 @@ Curve 的测试代码主要有以下几类：
 * 异常测试
 
 我们欢迎大家给 Curve 社区做任何贡献，包括但不限于代码、文档、issue。如果你的贡献有涉及代码的修改，我们希望你能补充这部分代码所涉及的单元测试，并尽可能地提高测试的覆盖率，将其保持在 `85%` 以上（当你提交相关 PR 触发我们的 CI 时，我们会自动统计代码的覆盖率，你可以通过此来校正覆盖率）。
+
+Curve's test code mainly includes the following categories:
+
+* unit test
+* Integration Testing
+* exception test
+
+We welcome everyone to make any contributions to the Curve community, including but not limited to code, documentation, and issues. If your contribution involves modification of code, we hope you can supplement the unit tests involved in this part of the code, and improve the test coverage as much as possible, keeping it above 85% (when you submit the relevant PR, we will trigger our During CI, we will automatically count the coverage of the code, you can use this to correct the coverage).
 
 ## 如何贡献代码
 
