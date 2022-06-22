@@ -543,7 +543,12 @@ Block Storage: HDD, Sata SSD, NVME
 
 File Storage: Metadata Sata SSD; Data S3
 
-3. Curve的性能相比Ceph高不少是怎么做到的？
+**3. Curve的性能相比Ceph高不少是怎么做到的？/ The performance of Curve is much higher than that of Ceph. How is it done?**
+
+从架构上来说，Curve使用Quorum机制的一致性协议，写大多数返回，延迟取决于多副本最快的大多数; Ceph使用强一致协议，写所有副本返回，延迟取决于最慢的那一个。工程实践的细节上就很难一一做对比了
+
+Architecturally, Curve uses the consensus protocol of the Quorum mechanism, writing the majority to return, and the delay depends on the fastest majority of multiple copies; Ceph uses a strong consensus protocol, writing all copies to return, and the delay depends on the slowest one. It is difficult to compare the details of engineering practice.
+
 
 **4. Curve在性能优化方面的规划有哪些？演进方向是？/ What are Curve's plans for performance optimization? What is the direction of evolution**
 
