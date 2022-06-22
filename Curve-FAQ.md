@@ -545,7 +545,7 @@ Curve 的测试代码主要有以下几类：
 
 **1. 我想给Curve贡献代码，需要提前完成哪些准备工作？/ I want to contribute code to Curve, what preparations need to be done in advance**
 
-代码开发完成之后，提[[pr](https://github.com/opencurve/curve/compare)](https://github.com/opencurve/curve/compare)到curve的master分支。提交pr时，请填写pr模板。pr提交之后会自动触发CI，CI通过并且经过review之后，代码才可合入。CI的Jenkins用户名密码为netease/netease，如遇到CI运行失败可以登录Jenkins平台查看失败原因。 具体规则请见[[CONTRIBUTING](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md)](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md).
+代码开发完成之后，提[pr](https://github.com/opencurve/curve/compare)到curve的master分支。提交pr时，请填写pr模板。pr提交之后会自动触发CI，CI通过并且经过review之后，代码才可合入。CI的Jenkins用户名密码为netease/netease，如遇到CI运行失败可以登录Jenkins平台查看失败原因。 具体规则请见[CONTRIBUTING](https://github.com/opencurve/curve/blob/master/CONTRIBUTING.md).
 
 After finishing the development of your code, you should submit a pull request to master branch of CURVE and fill out a pull request template. The pull request will trigger the CI automatically, and the code will only be merged after passing the CI and being reviewed. The Jenkins username and password of CI is netease/netease. If the CI fails to run, you can login to the Jenkins platform to view the reason for the failure.
 
