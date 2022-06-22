@@ -570,8 +570,10 @@ For more information, please refer to the [roadmap](https://github.com/opencurve
 
 ## 云原生数据库相关 @xcj
 1. Curve支持云原生数据库的架构是什么样的（以polardb for pg为例）？
+Curve支持云原生数据库的架构，采用curvebs + polarfs + pg的架构，即使用curve块存储作为底层存储引擎，在上面通过对接polarfs提供高性能文件接口，支持polardb for pg等基于共享存储的云原生数据库场景。
 
 2. Curve在云原生数据库场景下的性能表现如何？有无相关指标数据？
+目前curve块存储对接pfs后，从性能测试来看，写性能达到800~900us的
 
 3. Curve是否可以作为其他云原生数据库的存储底座？
 
