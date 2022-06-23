@@ -615,7 +615,7 @@ Curve supports cloud native database architecture by using curvebs + polarfs + p
 
 2. Curve在云原生数据库场景下的性能表现如何？有无相关指标数据？
 
-curvebs在云原生数据库场景下，从初步性能测试来看，写性能达到800至900us的时延，读性能可以达到200至300us的时延。
+curvebs在云原生数据库场景下，从初步性能测试来看（三节点sata SSD），写性能达到800至900us的时延，读性能可以达到200至300us的时延。
 
 How does Curve perform in cloud native database scenarios? Is there any relevant indicator data?
 
