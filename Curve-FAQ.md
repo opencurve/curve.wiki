@@ -722,6 +722,6 @@ You can start with the issues marked `good first issue`, which are relatively in
 
 **5. 除了提交代码给Curve项目外，我还能给Curve社区做哪些有意义的事情？/ In addition to submitting code to the Curve project, what other meaningful things can I do for the Curve community?**
 
-参与Curve的各种版本测试，给Curve的微信公众号(OpenCurve)投稿，在[Curve论坛](https://ask.opencurve.io/)中提出问题或者回答用户问题，参与Curve社区的系列直播活动
+帮助完善Curve文档，参与Curve的各种版本测试并提交发现的问题或建议，给Curve的微信公众号(OpenCurve)投稿，在[Curve论坛](https://ask.opencurve.io/)中提出问题或者回答用户问题，参与Curve社区的系列直播活动
 
-You can participate in various version tests of Curve, contribute articles to Curve's WeChat public account (OpenCurve), ask questions or answer user questions in the [Curve Forum](https://ask.opencurve.io/), and participate in the Curve community Series of live events.
+You can help to write documents for Curve, participate in various version tests of Curve and then post issues or advices, contribute articles to Curve's WeChat public account (OpenCurve), ask questions or answer user questions in the [Curve Forum](https://ask.opencurve.io/), and participate in the Curve community Series of live events.
