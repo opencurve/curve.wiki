@@ -533,8 +533,42 @@ int Server::StartInternal(const butil::ip_t& ip,
     return 0;
 }
 ```
-接下来看StartAcceptor做了什么，
-
+接下来看StartAcceptor做了什么，主要是调用Socket::Create函数创建socket，并注册连接事件回调函数OnNewConnections。这个Socket::Create正是前面client端发送章节的同一个的函数，其作用就是创建一个socket插入到socketmap中，并注册socket事件的回调函数，这个回调函数就是OnNewConnections，这个函数这里不再重复展开。
+```
+int Acceptor::StartAccept(int listened_fd, int idle_timeout_sec,
+                          const std::shared_ptr<SocketSSLContext>& ssl_ctx) {
+	...
+    if (_status == UNINITIALIZED) {
+        if (Initialize() != 0) {
+            LOG(FATAL) << "Fail to initialize Acceptor";
+            return -1;
+        }
+        _status = READY;
+    }
+	...
+    if (idle_timeout_sec > 0) {
+        if (bthread_start_background(&_close_idle_tid, NULL,
+                                     CloseIdleConnections, this) != 0) { // 启动后台线程，关闭闲置的连接
+            LOG(FATAL) << "Fail to start bthread";
+            return -1;
+        }
+    }
+    ...
+    SocketOptions options;
+    options.fd = listened_fd;
+    options.user = this;
+    options.on_edge_triggered_events = OnNewConnections;  // 连接事件的回调函数
+    if (Socket::Create(options, &_acception_id) != 0) {   // 创建socket并监听事件，注册上面的回调函数
+        // Close-idle-socket thread will be stopped inside destructor
+        LOG(FATAL) << "Fail to create _acception_id";
+        return -1;
+    }
+    
+    _listened_fd = listened_fd;
+    _status = RUNNING;
+    return 0;
+}
+```
 
 
 ## 1.3 braft（李小翠）
