@@ -533,7 +533,7 @@ int Server::StartInternal(const butil::ip_t& ip,
     return 0;
 }
 ```
-接下来看StartAcceptor做了什么，主要是调用Socket::Create函数创建socket，并注册连接事件回调函数OnNewConnections。这个Socket::Create正是前面client端发送章节的同一个的函数，其作用就是创建一个socket插入到socketmap中，并注册socket事件的回调函数，这个回调函数就是OnNewConnections，这个函数这里不再重复展开。
+接下来看StartAcceptor做了什么，主要是调用Socket::Create函数创建socket，并注册连接事件回调函数OnNewConnections。这个Socket::Create正是前面client端发送章节的同一个的函数，其作用就是创建一个socket并注册到event_dispatcher, 并注册socket的事件回调函数OnNewConnections，这个函数这里不再重复展开。
 ```
 int Acceptor::StartAccept(int listened_fd, int idle_timeout_sec,
                           const std::shared_ptr<SocketSSLContext>& ssl_ctx) {
@@ -569,6 +569,61 @@ int Acceptor::StartAccept(int listened_fd, int idle_timeout_sec,
     return 0;
 }
 ```
+接下来看下OnNewConnections，其内部调用了OnNewConnectionsUntilEAGAIN
+```
+void Acceptor::OnNewConnections(Socket* acception) {
+    int progress = Socket::PROGRESS_INIT; //     static const int PROGRESS_INIT = 1; 初始值为-1
+    do {
+        OnNewConnectionsUntilEAGAIN(acception);
+        if (acception->Failed()) {
+            return;
+        }
+    } while (acception->MoreReadEvents(&progress));
+}
+```
+OnNewConnectionsUntilEAGAIN顾名思义，就是调用accept系统调用，接受连接，并调用Socket::Create创建socket对象，并注册事件回调函数InputMessenger::OnNewMessages，这个Socket::Create前文已经讲过。
+```
+void Acceptor::OnNewConnectionsUntilEAGAIN(Socket* acception) {
+    while (1) {
+        struct sockaddr in_addr;
+        socklen_t in_len = sizeof(in_addr);
+        butil::fd_guard in_fd(accept(acception->fd(), &in_addr, &in_len));  // 调用accept接受连接
+        if (in_fd < 0) {
+            if (errno == EAGAIN) {  // 接受连接直到EAGAIN错误
+                return;
+            }
+            ...
+            continue;
+        }
+		...
+        SocketId socket_id;
+        SocketOptions options;
+        options.keytable_pool = am->_keytable_pool;
+        options.fd = in_fd;
+        options.remote_side = butil::EndPoint(*(sockaddr_in*)&in_addr);
+        options.user = acception->user();
+        options.on_edge_triggered_events = InputMessenger::OnNewMessages;  // 新连接的socket的事件处理回调函数
+        options.initial_ssl_ctx = am->_ssl_ctx;
+        if (Socket::Create(options, &socket_id) != 0) { // 此处socket对象会注册到event dispatcher中
+            LOG(ERROR) << "Fail to create Socket";
+            continue;
+        }
+        in_fd.release(); // transfer ownership to socket_id
+        SocketUniquePtr sock;
+        if (Socket::AddressFailedAsWell(socket_id, &sock) >= 0) {
+            bool is_running = true;
+            {
+                BAIDU_SCOPED_LOCK(am->_map_mutex);
+                is_running = (am->status() == RUNNING);
+                am->_socket_map.insert(socket_id, ConnectStatistics());  // 先加收到事件的socket加入到socketmap中，后续可能要发送response消息
+            }
+            ...
+        }
+    }
+}
+```
+
+
 
 
 ## 1.3 braft（李小翠）
