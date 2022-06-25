@@ -475,6 +475,67 @@ int Socket::ConnectIfNot(const timespec* abstime, WriteRequest* req) {
 
 
 ### server端主IO路径
+#### server端处理request
+server端的起点是server::start函数，启动brpc server，开始监听，其内部调用Server::StartInternal，其逻辑如下，主要是调用tcp_listen监听对应的ip和端口，并调用BuildAcceptor创建Acceptor对象，启动StartAccept，开始接收client端过来的连接。
+```
+int Server::StartInternal(const butil::ip_t& ip,
+                          const PortRange& port_range,
+                          const ServerOptions *opt) {
+    ...
+    if (InitializeOnce() != 0) {  // 全局初始化
+        LOG(ERROR) << "Fail to initialize Server[" << version() << ']';
+        return -1;
+    }
+    ...
+    if (_options.has_builtin_services &&
+        _builtin_service_count <= 0 &&
+        AddBuiltinServices() != 0) { // 添加内建的service
+        LOG(ERROR) << "Fail to add builtin services";
+        return -1;
+    }
+	...
+	_listen_addr.ip = ip;
+    for (int port = port_range.min_port; port <= port_range.max_port; ++port) {
+        _listen_addr.port = port;
+        butil::fd_guard sockfd(tcp_listen(_listen_addr));  // 监听fd
+        if (sockfd < 0) {
+            if (port != port_range.max_port) { // 继续监听下一个端口
+                continue;
+            }
+            if (port_range.min_port != port_range.max_port) {  // 尝试完所有端口，监听失败
+                LOG(ERROR) << "Fail to listen " << ip
+                           << ":[" << port_range.min_port << '-'
+                           << port_range.max_port << ']';
+            } else {
+                LOG(ERROR) << "Fail to listen " << _listen_addr;
+            }
+            return -1;
+        }
+		...
+        if (_am == NULL) {
+            _am = BuildAcceptor();  // 创建Acceptor
+            if (NULL == _am) {
+                LOG(ERROR) << "Fail to build acceptor";
+                return -1;
+            }
+        }
+        _status = RUNNING;
+		...
+        if (_am->StartAccept(sockfd, _options.idle_timeout_sec,
+                             _default_ssl_ctx) != 0) {  // 启动acceptor接收连接
+            LOG(ERROR) << "Fail to start acceptor";
+            return -1;
+        }
+        sockfd.release();
+        break; // stop trying
+    }
+	...
+    return 0;
+}
+```
+接下来看StartAcceptor做了什么，
+
+
 
 ## 1.3 braft（李小翠）
 如果不了解raft，建议先阅读[raft论文](https://raft.github.io/raft.pdf)。这里主要简单介绍braft的工程实践。
