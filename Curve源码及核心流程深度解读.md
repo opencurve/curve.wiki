@@ -471,6 +471,8 @@ int Socket::ConnectIfNot(const timespec* abstime, WriteRequest* req) {
 }
 ```
 
+#### client接收response
+前文讲到，在channel::Init函数中会调用SocketMap::Insert函数，插入socket到socketmap中，并注册到event_dispatcher中，创建socket过程中最终注册的回调函数是InputMessenger::OnNewMessages，其代码如下：
 
 
 
