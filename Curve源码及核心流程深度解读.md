@@ -178,6 +178,11 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
 ```
 
 ### bthread & excution queue
+#### bthread
+
+[bthread](https://github.com/brpc/brpc/tree/master/src/bthread)是brpc使用的M:N线程库，目的是在提高程序的并发度的同时，降低编码难度，并在核数日益增多的CPU上提供更好的scalability和cache locality。”M:N“是指M个bthread会映射至N个pthread。
+
+
 
 #### ExecutionQueue
 **ExecutionQueue的功能**
