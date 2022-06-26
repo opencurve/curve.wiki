@@ -303,6 +303,9 @@ int execution_queue_cancel(const TaskHandle& h);
 
 ### bvar&metric
 
+[bvar](https://github.com/brpc/brpc/tree/master/src/bvar/)是多线程环境下的计数器类库，方便记录和查看用户程序中的各类数值，它利用了thread local存储减少了cache bouncing，几乎不会给程序增加性能开销，也快于竞争频繁的原子操作。brpc集成了bvar，[/vars](http://brpc.baidu.com:8765/vars)可查看所有曝光的bvar；
+
+增加C++ bvar的方法请看[快速介绍](https://github.com/apache/incubator-brpc/blob/master/docs/cn/bvar_c++.md#quick-introduction).
 
 ### client端主IO路径
 #### client端发送rpc
