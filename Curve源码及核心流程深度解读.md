@@ -178,7 +178,127 @@ EchoService是rpc service端的实现，这里以Echo方法为例，其定义了
 ```
 
 ### bthread & excution queue
+
+#### ExecutionQueue
+**ExecutionQueue的功能**
+
+brpc提供了一种高效的无锁数据结构，他是一种多生产者，单消费者的wait-free的执行队列，提供一下功能：
+
+- 异步有序执行：执行顺序严格与提交顺序一致
+- Multi Producer： MPSC 多生产者单消费者
+- 支持cancel
+- 支持stop
+- 支持高优先级任务插队
+
+**ExecutionQueue vs Mutex的优缺点**
+优点：
+- 角色划分比较清晰，概念理解上比较简单，实现中无需考虑锁带来的问题（比如死锁）
+- 保证任务的执行顺序，mutex的唤醒顺序不能严格保证
+- 各个线程都在做有用的事情，wait free
+- 在繁忙、卡顿的情况下能更好的批量执行，整体上获得较高的吞吐
+
+缺点：
+- 一个流程的代码往往散落在多个地方，代码理解和维护成本高
+- 为了提高并发度，一件事情往往被拆分到多个ExecutionQueue进行流水线处理，这样会导致在多核之间不停的进行切换，会付出额外的调度及同步cache的开销，尤其是竞争的临界区非常小的情况下，这些开销不能忽略。
+- 同时原子的操作多个资源实现会变得复杂，使用mutex可以同时锁住多个mutex，使用ExecutionQueue需要依赖额外的dispatch queue。
+- 由于所有操作都是单线程的，某个任务运行慢了就会阻塞同一个ExecutionQueue的其他操作。
+- 并发控制变得复杂，ExecutionQueue可能会由于缓存的任务过多占用过多的内存。
+
+Tradeoff:
+- 如果临界区非常小，竞争又不是很激烈，优先选择使用mutex
+- 需要有序执行，或者无法消除的激烈竞争，但是可以通过批量执行来提高吞吐，可以选择使用ExecutionQueue
+
+**相关接口**
+启动一个ExecutionQueue
+```
+template <typename T>
+int execution_queue_start(
+        ExecutionQueueId<T>* id,
+        const ExecutionQueueOptions* options,
+        int (*execute)(void* meta, TaskIterator<T>& iter),
+        void* meta);
+```
+
+- 创建返回值是一个64位的id，相当于ExecutionQueue实例的一个弱引用，可以wait-free的在O(1)时间内定位一个ExecutionQueue。
+- 必须保证meta的生命周期，在对应的ExecutionQueue真正停止前不会释放
+
+停止一个ExecutionQueue
+```
+template <typename T>
+int execution_queue_stop(ExecutionQueueId<T> id);
+ 
+template <typename T>
+int execution_queue_join(ExecutionQueueId<T> id);
+```
+- stop和join都可以多次调用
+- 和fd的close类似，如果stop不被调用, 相应的资源会永久泄露。
+
+提交任务
+```
+struct TaskOptions {
+    TaskOptions();
+    TaskOptions(bool high_priority, bool in_place_if_possible);
+ 
+    // Executor would execute high-priority tasks in the FIFO order but before
+    // all pending normal-priority tasks.
+    // NOTE: We don't guarantee any kind of real-time as there might be tasks still
+    // in process which are uninterruptible.
+    //
+    // Default: false
+    bool high_priority;
+ 
+    // If |in_place_if_possible| is true, execution_queue_execute would call
+    // execute immediately instead of starting a bthread if possible
+    //
+    // Note: Running callbacks in place might cause the dead lock issue, you
+    // should be very careful turning this flag on.
+    //
+    // Default: false
+    bool in_place_if_possible;
+};
+ 
+const static TaskOptions TASK_OPTIONS_NORMAL = TaskOptions(/*high_priority=*/ false, /*in_place_if_possible=*/ false);
+const static TaskOptions TASK_OPTIONS_URGENT = TaskOptions(/*high_priority=*/ true, /*in_place_if_possible=*/ false);
+const static TaskOptions TASK_OPTIONS_INPLACE = TaskOptions(/*high_priority=*/ false, /*in_place_if_possible=*/ true);
+ 
+// Thread-safe and Wait-free.
+// Execute a task with defaut TaskOptions (normal task);
+template <typename T>
+int execution_queue_execute(ExecutionQueueId<T> id,
+                            typename butil::add_const_reference<T>::type task);
+ 
+// Thread-safe and Wait-free.
+// Execute a task with options. e.g
+// bthread::execution_queue_execute(queue, task, &bthread::TASK_OPTIONS_URGENT)
+// If |options| is NULL, we will use default options (normal task)
+// If |handle| is not NULL, we will assign it with the hanlder of this task.
+template <typename T>
+int execution_queue_execute(ExecutionQueueId<T> id,
+                            typename butil::add_const_reference<T>::type task,
+                            const TaskOptions* options);
+template <typename T>
+int execution_queue_execute(ExecutionQueueId<T> id,
+                            typename butil::add_const_reference<T>::type task,
+                            const TaskOptions* options,
+                            TaskHandle* handle); 
+ ```
+ - high_priority的task之间的执行顺序也会严格按照提交顺序, 意味着你没有办法将任何任务插队到一个high priority的任务之前执行.
+ - 开启inplace_if_possible, 在无竞争的场景中可以省去一次线程调度和cache同步的开销. 但是可能会造成死锁或者递归层数过多(比如不停的ping-pong)的问题，开启前请确定你的代码中不存在这些问题。
+ 
+ 取消一个已提交任务
+ ```
+ /// [Thread safe and ABA free] Cancel the corresponding task.
+// Returns:
+//  -1: The task was executed or h is an invalid handle
+//  0: Success
+//  1: The task is executing
+int execution_queue_cancel(const TaskHandle& h);
+```
+返回非0仅仅意味着ExecutionQueue已经将对应的task递给过execute, 真实的逻辑中可能将这个task缓存在另外的容器中，所以这并不意味着逻辑上的task已经结束，你需要在自己的业务上保证这一点。
+
 ### bvar&metric
+
+
 ### client端主IO路径
 #### client端发送rpc
 client端发送rpc的方式参考brpc client端文档，这里主要从源码角度分析rpc是如何发送出去的。
