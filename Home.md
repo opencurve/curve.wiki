@@ -3,6 +3,7 @@
 * [Forum](https://ask.opencurve.io/)
 * [Source code](https://github.com/opencurve/curve)
 * [Releases](https://github.com/opencurve/curve/releases)
+* [Deploy](https://github.com/opencurve/curveadm/wiki)
 * [Docs](https://github.com/opencurve/curve/tree/master/docs)
 * [Feature list](https://github.com/opencurve/curve/wiki/Feature-list)
 * [Roadmap](Roadmap)
