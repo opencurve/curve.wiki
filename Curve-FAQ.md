@@ -82,7 +82,7 @@ Mainly reflected in the following points:
 
 CurveBS块存储已在网易内部使用近3年，运行稳定，存储数据量数PB，无大规模故障。另外也有多家社区用户在使用CurveBS，目前未收到大规模故障反馈。
 
-CurveFS目前还未发布稳定版本（近期即将发布），发布后也会首先在网易内部落地使用。
+CurveFS目前已发布稳定版本，已在网易内部业务落地使用中。
 
 
 CurveBS block storage has been used within NetEase for nearly 3 years (since mid-2019), with serveral PB data storage, and no large-scale failures. In addition, many community users are using CurveBS, and no large-scale failure feedback has been received so far.
