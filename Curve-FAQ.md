@@ -287,9 +287,9 @@ When a major version is released, x increases by 1. The so-called major version 
 
 **2、Curve目前的稳定版本是哪个？如何找到最新的稳定版？/ Which is the current stable version of Curve? How to find the latest stable version?**
 
-当前的稳定版为V1.2.4版本，https://github.com/opencurve/curve/releases/tag/v1.2.4
+Curve块存储当前的稳定版为V1.2.4版本，https://github.com/opencurve/curve/releases/tag/v1.2.4
 
-最新的稳定版可以去release页面查找，https://github.com/opencurve/curve/releases
+Curve最新的稳定版（含Curve文件存储）可以去release页面查找，https://github.com/opencurve/curve/releases
 
 The current stable version is V1.2.4, https://github.com/opencurve/curve/releases/tag/v1.2.4
 
