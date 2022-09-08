@@ -563,7 +563,11 @@ Curve本身对硬件没有特殊要求，但要利用好这些新型硬件，还
 
 Curve itself has no special requirements for hardware, but to make good use of these new hardware, software optimization is also required. These are all planned, and some are already under development. For specific questions, please contact us through forums, WeChat groups and other channels for detailed communication.
 
+**12. Curvefs的元数据占用资源大小？ / How much storage resources does Curvefs metadata occupy? **
 
+我们之前测试9个metaserver的集群，通过mdtest测试，大概创建2.2 Bil文件时，单metaesrver占用内存11GB，占用磁盘330GB。
+
+We tested a cluster of 9 metaservers before. Through the mdtest test, when creating a 2.2 Bil file, a single metaesrver occupies 11GB of memory and 330GB of disk.
 
 ## 性能相关
 
