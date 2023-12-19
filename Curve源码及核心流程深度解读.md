@@ -3605,7 +3605,7 @@ class ChunkIndexData {
 
 1.用户发起快照，生成快照任务，并持久化到etcd中，后台开始执行快照任务。
 SnapshotCloneServiceImpl::default_method->
-napshotCloneServiceImpl::HandleCreateSnapshotAction->
+SnapshotCloneServiceImpl::HandleCreateSnapshotAction->
 SnapshotServiceManager::CreateSnapshot
 ```c++
 int SnapshotServiceManager::CreateSnapshot(const std::string &file,
